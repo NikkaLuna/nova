@@ -22,7 +22,7 @@ The owner chose to pull backup and restore forward from phase 6 before phase 3, 
 | 6a. Backup and restore, pulled forward | Done. Verified, uniquely named manual and pre-migration backups. Offline restore with approval and a pre-restore copy. See ARCHITECTURE.md. |
 | 3. Word workflow | Done and approved by the owner (Dec 18). Further page-two whitespace optimization is an optional, low-priority enhancement. Recovery checkpoint `67fd12b`; final layout `a6cba93`. Streamlined at the owner's request the same day. One-time setup (template, profile, trusted inventory); one-click Generate with automatic validation, ATS analysis, Word page fitting and export; preview with Edit, Regenerate and Download; OpenAI tailoring as a Settings opt-in with local fallback. Exports are write-once and covered by backups. See DEVELOPMENT_HANDOFF.md. |
 | 4. Discovery | Implemented Dec 18, **pending owner review**. Employer feeds, opt-in paid web search, Run now, schedules with catch-up, review list, opt-in Task Scheduler, scheduled backup with 7/4/12 rotation. See DEVELOPMENT_HANDOFF.md. |
-| 4B. High-freshness multi-source discovery | **Documented, not authorized.** Requirements and open decisions below. Do not implement until the owner authorizes it. |
+| 4B. High-freshness multi-source discovery | **4B.1 implemented (Dec 18), pending owner review**: TheirStack, automatic boards, strict freshness, credits, coverage report. 4B.2 (measure on the free tier) is next once the owner adds a key. 4B.3 (email alerts) is authorized but deferred until 4B.2 shows it is needed. |
 | 5. Tracking | Planned |
 | 6. Reporting and release | Planned. Remaining backup scope: clean-install and upgrade tests, off-device copies. |
 
@@ -80,7 +80,13 @@ A simpler interface that still depends on entering employers by hand does not me
   - Official LinkedIn, Indeed and Dice APIs: partner-only, or no job-search API exists.
   - Scraping and logged-in sessions remain prohibited.
 
-Outstanding decisions (owner):
+**Owner decisions (Dec 18, 2026):**
+- The hybrid architecture is conditionally approved, staged as 4B.1 (build), then 4B.2 (measure), then 4B.3 (supplement only if needed).
+- TheirStack runs on the free 350 credits only. A $19/month plan is conditionally approved for a 2–3 month trial when the active search starts (about 7 months away), and never without explicit approval. TheirStack credits are budgeted separately from OpenAI.
+- The alerts-only mailbox is authorized but deferred. Its authentication options must be evaluated accurately before an app password is chosen.
+- Deep Research is not used. OpenAI web search stays optional.
+
+Outstanding decisions (owner), as originally listed:
 - **LinkedIn, Indeed and Dice access.** DISCOVERY.md forbids scraping restricted platforms and using login sessions. Choose how to reach these sites: through their alert emails, a licensed aggregator API that carries their listings, or index-only leads verified against the employer.
 - **Job-alert email.** AGENTS.md and DISCOVERY.md keep email out of Nova ("no Graph or Outlook setup", "keep the employer correspondence inbox outside Nova"). Alert ingestion therefore needs an explicit exception. One option is a dedicated alerts-only mailbox, read-only and separate from employer correspondence, reached either by forwarding or by a narrowly scoped connection. The owner needs to choose the mailbox and the access method.
 - **Aggregator APIs.** Choose candidates and a spending limit. Any recurring fee needs owner approval; today's budget is $1 a day and $30 a month for OpenAI only.

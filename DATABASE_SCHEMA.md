@@ -13,6 +13,8 @@ Use stable primary keys, UTC timestamps and local display dates. Enable foreign 
 
 Implemented in schema 3 (Dec 18, 2026): `profile_items` (approved name, contact, positions, engagements, projects, credentials, skills), `templates` (hash and private path), `documents` (one per job and kind), `document_revisions` (content, origin, page check, ATS report, approval time, private path, checksum) and `document_facts` (fact versions in an approved export). Diffs are computed on display from the stored template text and revision content.
 
+Implemented in schema 5 (Dec 18, 2026, Phase 4B.1): original-publication bounds and evidence on `discovery_sources`, `discovery_boards` (boards found automatically) and `provider_credits` (TheirStack credits, watermark and returned IDs).
+
 Implemented in schema 4 (Dec 18, 2026, Phase 4): `discovery_runs` (slot, trigger, status, counts, notices, search usage audit) and `discovery_sources` (run, source URL, provider, job, employer URL, availability, snapshot, notes, usage attempt). They cover the planned runs, run_items and postings audit in a smaller form: grouping stays on `jobs`, and every source snapshot is kept per run.
 
 Implemented backups (Dec 18, 2026) use a manifest file in each backup folder rather than a table, so a restore cannot erase its own record. See ARCHITECTURE.md. A future `backups` table can log runs but must not be the only record.

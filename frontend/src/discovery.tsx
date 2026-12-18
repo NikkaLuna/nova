@@ -2,9 +2,17 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { api, centralDate } from "./jobs";
 
-export interface Feed { provider: "Greenhouse" | "Ashby"; board: string }
+export interface Feed { provider: "Greenhouse" | "Ashby" | "Lever"; board: string }
 
 export interface DiscoverySettings {
+  roles: string[];
+  preferences_confirmed_at: string | null;
+  theirstack: boolean;
+  theirstack_schedule: "twice_daily" | "daily" | "manual";
+  monthly_credit_cap: number;
+  credits_per_run: number;
+  free_check_hours: 0 | 1 | 2 | 4;
+  auto_boards: boolean;
   feeds: Feed[];
   paid_search: boolean;
   keep_for_writing_cents: number;
@@ -24,32 +32,57 @@ export interface DiscoveryRun {
 
 export interface ReviewLink { url: string; provider: string; notes: string[] }
 
+export interface Credits {
+  used_this_month: number;
+  monthly_cap: number;
+  projected_month: number;
+  provider_remaining: number | null;
+  last_checked: string | null;
+}
+
 export interface DiscoveryOverview {
   settings: DiscoverySettings;
   last_run: DiscoveryRun | null;
   review: ReviewLink[];
   search_max_cents: number;
+  theirstack_key?: boolean;
+  auto_boards?: number;
+  credits?: Credits;
+}
+
+export interface SourceReport {
+  source: string; found: number; jobs: number; qualified: number; unverified: number; stale: number;
+  unavailable: number; max_latency_hours_median: number | null;
+}
+
+export interface Report {
+  since: string; sources: SourceReport[]; boards: { auto: number; manual: number }; credits: Credits; limitations: string[];
 }
 
 export interface Source {
-  url: string; provider: string; employer_url: string | null; availability: string; notes: string[]; started_at: string;
+  url: string; provider: string; employer_url: string | null; availability: string; notes: string[];
+  date_evidence?: string[]; started_at: string;
 }
 
 export function discoveryLabel(overview?: DiscoveryOverview) {
   if (!overview) return "Discovery";
-  const { feeds, paid_search } = overview.settings;
-  if (!feeds.length && !paid_search) return "Discovery not set up";
-  return `Discovery · ${feeds.length} ${feeds.length === 1 ? "board" : "boards"}${paid_search ? " + web search" : ""}`;
+  const { feeds, paid_search, theirstack } = overview.settings;
+  const boards = feeds.length + (overview.auto_boards ?? 0);
+  if (!theirstack && !boards && !paid_search) return "Discovery not set up";
+  const parts = [theirstack ? "TheirStack" : "", boards ? `${boards} ${boards === 1 ? "board" : "boards"}` : "",
+    paid_search ? "web search" : ""].filter(Boolean);
+  return `Discovery · ${parts.join(" + ")}`;
 }
 
 const triggers: Record<string, string> = {
   manual: "Run now", morning: "Morning run", afternoon: "Afternoon run", weekly: "Weekly run", catch_up: "Catch-up run",
+  hourly: "Free check",
 };
 
 /** One plain sentence for the latest run, distinguishing failure from zero new openings. */
 export function runSummary(run: DiscoveryRun | null | undefined): string {
   if (!run) return "Discovery has not run yet.";
-  if (run.status === "disabled") return "Add an employer feed or turn on web search in Settings to start discovery.";
+  if (run.status === "disabled") return "Set up discovery in Settings to start finding jobs.";
   if (run.status === "running" && !run.id) return "A discovery run is already in progress.";
   const when = run.finished_at ?? run.started_at;
   const label = triggers[run.trigger ?? ""] ?? "Run";
@@ -60,6 +93,13 @@ export function runSummary(run: DiscoveryRun | null | undefined): string {
   return `${label} ${outcome} ${when ? centralDate(when) : ""} · ${run.checked ?? 0} checked · ${found}.`;
 }
 
+export function creditLine(credits?: Credits) {
+  if (!credits) return "";
+  const remaining = credits.provider_remaining === null ? "" : ` · ${credits.provider_remaining} left on the account`;
+  return `${credits.used_this_month} of ${credits.monthly_cap} credits used this month${remaining}` +
+    (credits.projected_month ? ` · about ${credits.projected_month} at this pace` : "");
+}
+
 export function DiscoveryStatus({ overview }: { overview?: DiscoveryOverview }) {
   const run = overview?.last_run;
   return <div className="discovery-status" role="status">
@@ -68,31 +108,45 @@ export function DiscoveryStatus({ overview }: { overview?: DiscoveryOverview }) 
   </div>;
 }
 
+function CoverageReport() {
+  const [report, setReport] = useState<Report>();
+  useEffect(() => { api<Report>("/discovery/report").then(setReport).catch(() => setReport(undefined)); }, []);
+  if (!report) return null;
+  return <div className="coverage">
+    {report.sources.length ? <table>
+      <thead><tr><th>Source</th><th>Found</th><th>≤ 48 h</th><th>Date unverified</th><th>Older</th><th>Median delay</th></tr></thead>
+      <tbody>{report.sources.map(item => <tr key={item.source}>
+        <td>{item.source}</td><td>{item.found}</td><td>{item.qualified}</td><td>{item.unverified}</td><td>{item.stale}</td>
+        <td>{item.max_latency_hours_median === null ? "—" : `up to ${item.max_latency_hours_median} h`}</td>
+      </tr>)}</tbody>
+    </table> : <p className="muted">No discovery results in the last 30 days.</p>}
+    <p className="muted">{report.boards.auto} employer boards found automatically · {report.boards.manual} added by hand.
+      {" "}{creditLine(report.credits)}</p>
+    <ul className="muted">{report.limitations.map(item => <li key={item}>{item}</li>)}</ul>
+  </div>;
+}
+
 export function DiscoverySettingsPanel({ overview, changed }: { overview?: DiscoveryOverview; changed: () => Promise<void> }) {
   const [feeds, setFeeds] = useState<Feed[]>([]);
+  const [roles, setRoles] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  useEffect(() => { if (overview) setFeeds(overview.settings.feeds); }, [overview]);
+  useEffect(() => {
+    if (overview) { setFeeds(overview.settings.feeds); setRoles(overview.settings.roles.join("\n")); }
+  }, [overview]);
   if (!overview) return null;
   const settings = overview.settings;
   const maximum = (overview.search_max_cents / 100).toFixed(2);
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  async function act(work: () => Promise<string>) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await api<DiscoverySettings>("/discovery/settings", "PUT", {
-        feeds: feeds.filter(feed => feed.board.trim()).map(feed => ({ ...feed, board: feed.board.trim() })),
-        paid_search: form.get("paid_search") === "on",
-        keep_for_writing_cents: Number(form.get("keep_for_writing_cents")),
-        keep_for_afternoon_cents: settings.keep_for_afternoon_cents,
-      });
+      const message = await work();
       await changed();
-      setNotice("Discovery settings saved.");
+      setNotice(message);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Nova could not save discovery settings.");
     } finally {
@@ -100,41 +154,108 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
     }
   }
 
+  const roleList = () => roles.split("\n").map(role => role.trim()).filter(Boolean);
+  const confirm = () => act(async () => {
+    await api<DiscoverySettings>("/discovery/preferences", "POST", { roles: roleList() });
+    return "Search preferences confirmed.";
+  });
+
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void act(async () => {
+      await api<DiscoverySettings>("/discovery/settings", "PUT", {
+        ...settings,
+        roles: roleList(),
+        theirstack: form.get("theirstack") === "on",
+        theirstack_schedule: form.get("theirstack_schedule"),
+        monthly_credit_cap: Number(form.get("monthly_credit_cap")),
+        credits_per_run: Number(form.get("credits_per_run")),
+        free_check_hours: Number(form.get("free_check_hours")),
+        auto_boards: form.get("auto_boards") === "on",
+        feeds: feeds.filter(feed => feed.board.trim()).map(feed => ({ ...feed, board: feed.board.trim() })),
+        paid_search: form.get("paid_search") === "on",
+        keep_for_writing_cents: Number(form.get("keep_for_writing_cents")),
+      });
+      return "Discovery settings saved.";
+    });
+  };
+
   return <section className="card settings discovery-settings" aria-labelledby="discovery-heading">
     <h2 id="discovery-heading">Discovery</h2>
-    <p className="muted">Nova checks public employer job boards and, if you allow it, OpenAI web search. It never applies,
-      signs in or sends your profile. Scheduled runs need <code>Register-NovaTasks.ps1</code>; otherwise use Run now on Home.</p>
+    <p className="muted">Nova finds remote US jobs posted in the last 48 hours, checks them with the employer where it can,
+      removes duplicates, screens and scores them. It never applies, signs in or sends your profile.</p>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
-    <form onSubmit={event => void save(event)}>
+
+    <h3>1 · Your search</h3>
+    <p className="muted">Nova uses your screening rules: remote in the US, open to Texas, at least $110k, permanent or
+      contract-to-hire. Target roles (one per line):</p>
+    <textarea aria-label="Target roles" rows={Math.max(4, settings.roles.length)} value={roles}
+      onChange={event => setRoles(event.target.value)} />
+    <p><button className="outline" disabled={busy} onClick={() => void confirm()}>
+      {settings.preferences_confirmed_at ? "Update search preferences" : "Confirm search preferences"}</button>
+      {settings.preferences_confirmed_at && <span className="muted"> Confirmed {centralDate(settings.preferences_confirmed_at)}</span>}</p>
+
+    <form onSubmit={save}>
       <fieldset>
-        <legend>Employer job boards (free)</legend>
+        <legend>2 · Main source: TheirStack</legend>
+        <p className="muted">Covers LinkedIn, Indeed and company career sites. The free plan includes 350 jobs a month.
+          {overview.theirstack_key ? " API key found." : <> One-time setup: create a free account at theirstack.com, copy the
+            API key, then run <code>[Environment]::SetEnvironmentVariable('THEIRSTACK_API_KEY', '&lt;key&gt;', 'User')</code> in
+            PowerShell and restart Nova.</>}</p>
+        <label className="checkbox"><input type="checkbox" name="theirstack" defaultChecked={settings.theirstack} />
+          Use TheirStack</label>
+        <label>When to check<select name="theirstack_schedule" defaultValue={settings.theirstack_schedule}>
+          <option value="daily">Once a day (8:30 AM) and Run now</option>
+          <option value="twice_daily">Twice a day and Run now</option>
+          <option value="manual">Only when I click Run now</option>
+        </select></label>
+        <label>Monthly credit limit<input type="number" name="monthly_credit_cap" min={0} max={1000000}
+          defaultValue={settings.monthly_credit_cap} /></label>
+        <label>Most jobs per check<input type="number" name="credits_per_run" min={1} max={500}
+          defaultValue={settings.credits_per_run} /></label>
+        <p className="muted">{creditLine(overview.credits)}. One credit is one job. Nova never buys credits; on a paid plan,
+          raise these two numbers (free plan: 25 jobs per check at most).</p>
+      </fieldset>
+      <fieldset>
+        <legend>3 · Free checks</legend>
+        <label className="checkbox"><input type="checkbox" name="auto_boards" defaultChecked={settings.auto_boards} />
+          Follow employer job boards automatically ({overview.auto_boards ?? 0} found so far)</label>
+        <label>Check free sources between scheduled runs<select name="free_check_hours" defaultValue={settings.free_check_hours}>
+          <option value={0}>No</option><option value={1}>Every hour</option><option value={2}>Every 2 hours</option>
+          <option value={4}>Every 4 hours</option>
+        </select></label>
+      </fieldset>
+      <fieldset>
+        <legend>Optional: OpenAI web search (paid)</legend>
+        <label className="checkbox"><input type="checkbox" name="paid_search" defaultChecked={settings.paid_search} />
+          Also search the web, at most ${maximum} per run from your $1 daily OpenAI budget</label>
+        <label>Keep for résumés and letters (cents)<input type="number" name="keep_for_writing_cents" min={0} max={100}
+          defaultValue={settings.keep_for_writing_cents} /></label>
+      </fieldset>
+      <details className="advanced">
+        <summary>Advanced: add employer boards by hand</summary>
         {feeds.map((feed, index) => <div className="feed-row" key={index}>
           <label>Board type<select value={feed.provider} onChange={event => setFeeds(feeds.map((item, at) =>
             at === index ? { ...item, provider: event.target.value as Feed["provider"] } : item))}>
-            <option>Greenhouse</option><option>Ashby</option>
+            <option>Greenhouse</option><option>Ashby</option><option>Lever</option>
           </select></label>
-          <label>Board name<input value={feed.board} required pattern="[A-Za-z0-9_\-]{1,100}" maxLength={100}
+          <label>Board name<input value={feed.board} required pattern="[A-Za-z0-9_.\-]{1,100}" maxLength={100}
             placeholder="e.g. acme" onChange={event => setFeeds(feeds.map((item, at) =>
               at === index ? { ...item, board: event.target.value } : item))} /></label>
           <button type="button" className="outline" onClick={() => setFeeds(feeds.filter((_, at) => at !== index))}>Remove</button>
         </div>)}
-        {feeds.length < 6 && <button type="button" className="outline"
+        {feeds.length < 50 && <button type="button" className="outline"
           onClick={() => setFeeds([...feeds, { provider: "Greenhouse", board: "" }])}>Add employer board</button>}
-        <p className="muted">The board name is the part after the site in the employer's job link, such as
-          job-boards.greenhouse.io/<strong>acme</strong> or jobs.ashbyhq.com/<strong>acme</strong>.</p>
-      </fieldset>
-      <fieldset>
-        <legend>OpenAI web search (paid)</legend>
-        <label className="checkbox"><input type="checkbox" name="paid_search" defaultChecked={settings.paid_search} />
-          Search the web for new openings, at most ${maximum} per run from your $1 daily budget</label>
-        <label>Keep for résumés and letters (cents)<input type="number" name="keep_for_writing_cents" min={0} max={100}
-          defaultValue={settings.keep_for_writing_cents} /></label>
-        <p className="muted">Needs the OpenAI SDK and <code>OPENAI_API_KEY</code>. If the budget can't cover a run,
-          Nova pauses search and still checks employer boards.</p>
-      </fieldset>
+        <p className="muted">Not needed normally: Nova adds the boards of employers it finds. The board name is the part after
+          the site in a job link, such as job-boards.greenhouse.io/<strong>acme</strong>.</p>
+      </details>
       <button className="primary" disabled={busy}>Save discovery settings</button>
     </form>
+
+    <h3>Coverage and freshness (last 30 days)</h3>
+    <CoverageReport key={overview.last_run?.id ?? 0} />
     <h3>Links to check yourself</h3>
     {overview.review.length ? <ul className="review-links">{overview.review.map(item => <li key={item.provider + item.url}>
       <a href={item.url} target="_blank" rel="noopener noreferrer">{item.url} <ArrowUpRight size={15} /></a>
@@ -151,7 +272,8 @@ export function JobSources({ jobId }: { jobId: string }) {
     <ul className="review-links">{sources.map(source => <li key={source.provider + source.url}>
       <a href={source.url} target="_blank" rel="noopener noreferrer">{source.provider} <ArrowUpRight size={15} /></a>
       <span className="muted">Checked {centralDate(source.started_at)}{source.availability !== "verified" ? ` · ${source.availability}` : ""}
-        {source.notes.length ? ` · ${source.notes.join(" ")}` : ""}</span>
+        {source.notes.length ? ` · ${source.notes.join(" ")}` : ""}
+        {source.date_evidence?.length ? ` · Date evidence: ${source.date_evidence.join(" ")}` : ""}</span>
     </li>)}</ul>
   </section>;
 }

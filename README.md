@@ -47,13 +47,20 @@ The default analysis path makes no OpenAI requests. An optional extraction fallb
 
 ## Find new jobs automatically (Phase 4)
 
-Nova can check employer job boards for you and, if you allow it, search the web. It never applies, signs in, emails or sends your profile anywhere.
+Nova looks for remote US jobs posted in the last 48 hours. It checks them with the employer where it can, removes duplicates, then screens and scores them. It never applies, signs in, emails or sends your profile anywhere.
 
-1. Open **Settings → Discovery** and click **Add employer board**. Choose Greenhouse or Ashby and type the board name from the employer's job link (for `job-boards.greenhouse.io/acme/jobs/123` the name is `acme`). Add up to six. These checks are free.
-2. Optional, paid: tick **OpenAI web search**. Each run costs at most $0.22 from Nova's $1 daily budget, and Nova keeps part of the budget for résumés and letters. It needs `requirements-extraction.txt` installed and `OPENAI_API_KEY` set for your Windows user. Without a key or budget, search pauses and the employer boards still run.
-3. Click **Run now** on Home. New eligible jobs appear in Opportunities and are scored like manual ones. Home shows what the last run checked and found, and any problems. Links Nova couldn't verify are listed under **Settings → Discovery → Links to check yourself**; open one and use **Add job** to paste the text.
+**One-time setup** (Settings → Discovery):
+1. **Your search.** Check the target roles (one per line) and click **Confirm search preferences**. Nova already uses your screening rules: remote in the US, open to Texas, $110k minimum, and permanent or contract-to-hire.
+2. **TheirStack** (main source; covers LinkedIn, Indeed and company career sites). Create a free account at theirstack.com and copy your API key. Then run this once in PowerShell and restart Nova:
+   ```powershell
+   [Environment]::SetEnvironmentVariable('THEIRSTACK_API_KEY', '<your key>', 'User')
+   ```
+   Tick **Use TheirStack** and save. The free plan gives 350 jobs (credits) a month. By default Nova checks once a day at 8:30 AM, plus whenever you click Run now, and takes at most 10 jobs per check. You can change the schedule, the monthly limit and the jobs per check. Nova never buys credits. On a paid plan, raise the two limits; nothing else changes.
+3. That's all. Nova adds employer job boards it learns about by itself, and checks them for free every couple of hours. **Advanced** lets you add a board by hand. Optional OpenAI web search costs at most $0.22 per run from the separate $1 daily OpenAI budget.
 
-**Run on a schedule (optional).** Nova doesn't need to be open. To let Windows run discovery at 8:30 AM and 4:30 PM (Mondays only in Passive mode) and a verified backup at 6:30 PM, start Nova once, then run:
+Click **Run now** on Home to start. **Today's shortlist** shows only discovered jobs Nova can prove were posted in the last 48 hours. Others stay in Opportunities under **Posting date unverified**, because some sources only give a date without a time, or no date at all. Postings known to be older are skipped. Settings → Discovery shows coverage, freshness and credit use for the last 30 days. Links Nova couldn't verify are listed under **Links to check yourself**.
+
+**Run on a schedule (optional).** Nova doesn't need to be open. To let Windows run discovery at 8:30 AM and 4:30 PM, with the free checks in between (Mondays only in Passive mode), and a verified backup at 6:30 PM, start Nova once, then run:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Register-NovaTasks.ps1 -Action Register

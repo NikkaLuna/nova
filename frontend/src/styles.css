@@ -316,3 +316,10 @@ details.advanced > summary { cursor: pointer; color: var(--muted); }
 .discovery-settings .checkbox { display: flex; gap: 8px; align-items: center; }
 .review-links { list-style: none; padding: 0; display: grid; gap: 8px; }
 .review-links li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.discovery-settings textarea { width: 100%; font: inherit; padding: 8px; border-radius: 8px; }
+.discovery-settings h3 { margin: 16px 0 6px; }
+.discovery-settings .advanced { border: 1px dashed rgba(127, 127, 127, 0.35); border-radius: 10px; padding: 10px 12px; display: grid; gap: 10px; }
+.discovery-settings .advanced summary { cursor: pointer; }
+.coverage table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.coverage th, .coverage td { text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(127, 127, 127, 0.2); }
+.list-status .freshness.qualified { font-weight: 600; }

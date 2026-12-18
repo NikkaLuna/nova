@@ -16,6 +16,19 @@ Add Job and Edit posting support on-demand URL analysis with editable extracted 
 - Any saved document without a Word file finishes when opened. Failure reasons are shown with a retry.
 - OpenAI tailoring is an optional Settings switch with local fallback.
 
+**Phase 4B.1 (pending review).** One-time setup in Settings → Discovery:
+- Confirm the target roles.
+- Add a free TheirStack API key, which covers LinkedIn, Indeed and company career sites.
+- Choose the schedule and credit limits. Defaults: daily, 10 per check, 350 a month.
+
+After that:
+- Nova verifies each job with the employer's own board when it can.
+- It learns employer boards by itself and checks them free between runs.
+- Postings provably older than 48 hours are skipped.
+- **Today's shortlist** holds only discovered jobs proven to be within 48 hours; the rest are listed as "Posting date unverified".
+- Settings shows coverage, freshness, delay and credit use.
+- No TheirStack request has been made yet, because no key is configured.
+
 **Discovery (Phase 4, pending review).**
 - **Run now** on Home checks the employer job boards listed in Settings → Discovery (Greenhouse and Ashby, free) and, only if turned on, one OpenAI web search (at most 22¢ per run, off by default). New jobs are screened and scored like manual ones, freshest first. Home shows what the last run checked and found, and whether it failed, finished with problems or found nothing new.
 - Only links the search tool actually returned are used. Each one must lead to a verifiable individual posting. Anything else is listed under "Links to check yourself" with the reason, and pasted intake always works.
@@ -25,6 +38,12 @@ Add Job and Edit posting support on-demand URL analysis with editable extracted 
 Backups are verified, uniquely named local copies of the database and the documents folder with SHA-256 manifests. They are made from Settings, from `Backup-Nova.ps1`, automatically before any database upgrade, or daily once scheduling is registered. Restore runs only offline with explicit approval.
 
 ## Verification (December 18, 2026)
+
+Phase 4B.1 (latest):
+- `python -m pytest -q` passed 142 tests, including 7 new in tests/test_discovery_theirstack.py.
+- `npm.cmd test` passed 11 tests. `npm.cmd run build` passed. `npm.cmd run test:browser` passed 9 Edge tests.
+- Real check: a public Greenhouse board through the runner on a scratch database. 9 of 12 postings were provably older than 48 hours and skipped; 3 were added as date-unverified.
+- The hourly Task Scheduler trigger was built in memory only; no task was registered.
 
 Phase 4 (latest):
 - `python -m pytest -q` passed 135 tests: 16 new (15 in tests/test_discovery.py plus the v3→v4 upgrade), with the health and v2 upgrade checks updated. The existing AnyIO deprecation warning appeared.
@@ -50,6 +69,9 @@ Phase 3:
 - Without Word, page counts must be confirmed by the owner.
 - Documents export as DOCX only.
 - Off-device backup copies are not built yet.
+- TheirStack is tested only with a fake transport, and the first real request will use the owner's free credits. Its posting dates are day-only with an undocumented timezone, so some genuinely fresh postings from the previous day appear as unverified. Free-plan data is licensed for evaluation only.
+- Employer boards can't prove freshness, because none documents an original publication date.
+- Email alerts (4B.3) and Dice coverage are not built.
 - Paid web search is tested only with a fake client. The first real search should be watched in Settings → Budget.
 - Passive mode's separate salary and fit thresholds are not built yet; passive changes only the schedule.
 - Records without a strong identifier (board posting ID or a specific URL) are never merged automatically.
@@ -59,4 +81,4 @@ Phase 3:
 
 ## Next prompt
 
-Owner functional review of Phase 4 (see DEVELOPMENT_HANDOFF.md, "Owner steps"), and the owner's decisions on Phase 4B (DEVELOPMENT_PLAN.md). Do not implement Phase 4B or start Phase 5 without the owner's authorization.
+The owner reviews Phase 4 and Phase 4B.1. Once a TheirStack key is set, run Phase 4B.2: measure coverage, freshness, relevant volume and projected credits from the Settings → Discovery report. Do not build 4B.3 (email) or start Phase 5 without approval.

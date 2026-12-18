@@ -6,10 +6,37 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Do not revisit résumé pagination or whitespace; the owner made it an optional low-priority enhancement.
 - **Phase 4 discovery is implemented on branch `phase-4-discovery` and pending the owner's functional review. Do not start Phase 5 until the owner approves it.**
 - The schema is **version 4**. On the next start the owner's Nova makes a verified `pre-migration-v3` backup, then adds the two discovery tables. Start-Nova.ps1 now expects health `phase: 4`, so stop the old session with Ctrl+C before starting.
-- **Phase 4B (high-freshness multi-source discovery, 48-hour hard requirement)** is documented in DEVELOPMENT_PLAN.md with its open decisions. **Do not implement it until the owner authorizes it.** Some of its options need exceptions to current rules (the email and restricted-platform rules in AGENTS.md and DISCOVERY.md).
+- **Phase 4B.1 is implemented and pending owner review** (schema v5). 4B.2 (measure on the free tier) needs the owner's TheirStack key. **4B.3 (email alerts) and Phase 5 need explicit approval.** No paid plan, and no recurring charge without approval.
 - Paid web search and Windows tasks are off until the owner turns them on (Settings → Discovery, and `Register-NovaTasks.ps1 -Action Register`).
 
 ## Session log
+
+### 2026-12-18 · Claude Code · Phase 4B.1 TheirStack primary discovery
+The owner conditionally approved the hybrid architecture in stages, using TheirStack's free tier only, with email deferred and Deep Research excluded.
+
+**Provider checks (official docs, Dec 18)**
+- **TheirStack.** Bearer key. 1 credit per returned job; empty results and the balance endpoint are free. Free plan: 350 credits a month, at most 25 per request, 10 requests a minute.
+  - Fields: `date_posted` is a date with no documented timezone. `discovered_at`, `date_reposted`, `reposted` and `final_url` are separate. `job_id_not` and `discovered_at_gte` are the documented way to avoid paying twice.
+  - **Terms:** free-plan data is for "evaluating the Services". The B2B-oriented terms neither list nor forbid personal use.
+- **Employer boards.** None documents an original publication date. Greenhouse `first_published` has no definition, Ashby `publishedAt` is "last published", and Lever's postings have no date.
+
+**Completed** (see ARCHITECTURE.md "Discovery as implemented", plus 3 decision rows)
+- `backend/theirstack.py` and `backend/freshness.py`.
+- `Discovery` changes: the TheirStack step with its credit ledger and incremental retrieval; automatic boards, including Lever lists; free-only checks every N hours; the stale rule; and `freshness()` and `report()`.
+- Schema v5 with a verified pre-migration backup.
+- API: `POST /api/discovery/preferences`, `GET /api/discovery/report`, and `freshness` in the dashboard.
+- UI: one-time setup (roles, TheirStack key instructions, schedule and limits, free checks, optional web search, manual boards under Advanced), the coverage report, freshness labels and filters, and a shortlist limited to qualified jobs.
+- `Register-NovaTasks.ps1` adds an hourly trigger (7 AM–10 PM); Python decides what is due.
+- Recovery commit `939027a` (backend), then this commit.
+
+**Tests:** 142 pytest, 11 Vitest, build, 9/9 Edge. One real Greenhouse board via the runner on a scratch database (9 of 12 skipped as provably older than 48 hours). No TheirStack call and no paid call. The owner's data was untouched.
+
+**Open issues**
+- The freshness rule counts day-only dates from UTC+14, so postings dated the previous day usually show as unverified. 4B.2 should measure this. If TheirStack confirms the `date_posted` timezone, `EARLIEST_ZONE` in freshness.py is the only change needed.
+- Free-plan blurring (`has_blurred_data`) has not been observed live. Such jobs go to review.
+- After 4B.2, ongoing use needs the paid plan or TheirStack's confirmation, per its terms.
+
+**Owner steps:** create a free TheirStack account, set `THEIRSTACK_API_KEY` (README), restart Nova, confirm roles, tick Use TheirStack, then Run now. After a few days or weeks, review the Settings report and decide on 4B.3.
 
 ### 2026-12-18 · Claude Code · Phase 4 discovery completed (takeover from Codex)
 Codex was interrupted with uncommitted work: schema v4, budget floors, the discovery-mode extractor, `backend/discovery.py` and `backend/discovery_web.py`, with no tests, routes or UI. All of it was kept and finished.

@@ -46,9 +46,18 @@ export interface Job extends JobInput {
   score: number | null;
   evaluation?: Summary;
   evaluationDeferred?: string;
+  freshness?: Freshness;
   rationale: string | null;
   warning: string | null;
   history: { action: string; recorded_at: string; note: string }[];
+}
+
+/** Present only for jobs Nova discovered. "qualified" means original publication within 48 hours is proven. */
+export interface Freshness {
+  status: "qualified" | "unverified" | "stale";
+  published_earliest: string | null;
+  published_latest: string | null;
+  evidence: string[];
 }
 
 export interface Preferences {
@@ -61,16 +70,28 @@ export interface Dashboard {
   settings: Preferences & { seeded_at: string };
   evaluations: Record<string, Summary>;
   deferred_evaluations: Record<string, string>;
+  freshness?: Record<string, Freshness>;
 }
 
-export type Filter = "all" | "recommended" | "worth_reviewing" | "stretch" | "eligible" | "review" | "incomplete" | "excluded" | "dismissed" | "sample" | "manual";
+export type Filter = "all" | "fresh" | "freshness_unverified" | "recommended" | "worth_reviewing" | "stretch" | "eligible" | "review" | "incomplete" | "excluded" | "dismissed" | "sample" | "manual";
 export type Sort = "match" | "recent" | "salary" | "title";
 
 export const filters: Record<Filter, string> = {
-  all: "All records", recommended: "Recommended", worth_reviewing: "Worth reviewing", stretch: "Stretch", eligible: "Eligible",
+  all: "All records", fresh: "Published in the last 48 hours", freshness_unverified: "Posting date unverified",
+  recommended: "Recommended", worth_reviewing: "Worth reviewing", stretch: "Stretch", eligible: "Eligible",
   review: "Needs review", incomplete: "Incomplete", excluded: "Excluded",
   dismissed: "Dismissed", sample: "Sample jobs", manual: "Manual entries",
 };
+
+/** Discovered jobs reach the shortlist only with proven 48-hour freshness. Manual entries are unaffected. */
+export function shortlistEligible(job: Job) {
+  return !job.freshness || job.freshness.status === "qualified";
+}
+
+export function freshnessLabel(job: Job) {
+  if (!job.freshness) return "";
+  return { qualified: "Posted within 48 hours", unverified: "Posting date unverified", stale: "Older than 48 hours" }[job.freshness.status];
+}
 
 export function recommended(job: Job) {
   return job.screening.status === "pass" && job.state !== "dismissed" &&
@@ -98,6 +119,8 @@ export function selectJobs(jobs: Job[], filter: Filter, query: string, sort: Sor
     const searchable = [job.title, job.company, job.workplace, job.description].join(" ").toLowerCase();
     if (!words.every(word => searchable.includes(word))) return false;
     switch (filter) {
+      case "fresh": return job.freshness?.status === "qualified" && job.state !== "dismissed";
+      case "freshness_unverified": return job.freshness?.status === "unverified" && job.state !== "dismissed";
       case "recommended": return recommended(job);
       case "worth_reviewing": return job.state !== "dismissed" && job.evaluation?.placement === "worth_reviewing";
       case "stretch": return job.state !== "dismissed" && job.evaluation?.band === "Stretch";

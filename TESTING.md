@@ -40,6 +40,17 @@ Phase 3 as implemented (Dec 18) • tests/test_documents.py uses a synthetic tem
 - the v2→v3 upgrade with a pre-migration backup
 - the API flow
 
+Phase 4B.1 (Dec 18) • tests/test_discovery_theirstack.py uses a fake TheirStack transport and fixture boards. It covers:
+- the conservative date rules: day-only dates counted from UTC+14, reposts, and board timestamps used as upper bounds only
+- the search body containing no personal data
+- verification with the employer's board, learning the board with its company, and skipping stale findings
+- blurred results going to review, and the credit ledger
+- incremental retrieval without double charges (watermark plus `job_id_not`) and the 60-minute gap
+- the monthly limit, zero balance, missing key and 402 handling
+- the free-only hourly checks and the daily TheirStack slot, with no hourly checks in passive mode
+- the coverage report, preference confirmation and the v4→v5 upgrade with its backup
+Real check: a public Greenhouse board through the runner on a scratch database. 9 of 12 postings were provably older than 48 hours and skipped; 3 were added as date-unverified. No TheirStack request was made (no key was configured).
+
 Phase 4 as implemented (Dec 18) • tests/test_discovery.py runs DISCOVERY.md's offline acceptance cases with fixture feeds, a fake OpenAI client and temporary databases:
 - one role from an employer feed, a web result and manual intake grouped into one job with both links; a different requisition ID kept separate; replay keeping decisions and reusing evaluations
 - confirmed exclusion with no evaluation call, expired posting, missing date, conflicting pay kept unknown, hostile listing text kept inert

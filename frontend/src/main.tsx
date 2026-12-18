@@ -11,7 +11,7 @@ import { DocumentsPage, ResumeSettings } from "./documents";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
 import {
-  api, centralDate, filters, greeting, salary, selectJobs, status,
+  api, centralDate, filters, freshnessLabel, greeting, salary, selectJobs, shortlistEligible, status,
   type Dashboard, type Filter, type Job, type JobInput, type Preferences, type Sort,
 } from "./jobs";
 import "./styles.css";
@@ -79,7 +79,8 @@ function JobCard({ job, open, featured = false, showStatus = false }: {
         aria-label={`${score}% match, ${scoreLabel.toLowerCase()}`}>{score}% match</span>}
     </div>
     {showStatus && <p className="list-status"><span>{status(job)}</span>
-      {job.state === "saved" && <span> · Saved</span>} · {job.synthetic ? "Sample job" : "Manual entry"}</p>}
+      {job.state === "saved" && <span> · Saved</span>} · {job.synthetic ? "Sample job" : job.freshness ? "Discovered" : "Manual entry"}
+      {job.freshness && <span className={`freshness ${job.freshness.status}`}> · {freshnessLabel(job)}</span>}</p>}
     {featured && <>
       {job.rationale && <p className="rationale">{job.rationale}</p>}
       {job.warning && <p className="warning"><Flag size={24} /> {job.warning}</p>}
@@ -114,7 +115,7 @@ function Home({ data, add, open, showRecommended, discovery, runNow, busy }: {
   discovery?: DiscoveryOverview; runNow: () => void; busy: boolean;
 }) {
   const hasPersonalEvaluation = data.jobs.some(job => !job.synthetic && job.evaluation);
-  const rankedJobs = data.jobs.filter(job => job.synthetic !== hasPersonalEvaluation);
+  const rankedJobs = data.jobs.filter(job => job.synthetic !== hasPersonalEvaluation && shortlistEligible(job));
   const shortlist = selectJobs(rankedJobs, "recommended", "", "match");
   const reviewing = selectJobs(rankedJobs, "worth_reviewing", "", "match");
   const savedCount = data.jobs.filter(job => job.state === "saved").length;
@@ -240,6 +241,7 @@ function App() {
     const next = await api<Dashboard>("/dashboard");
     setData({ ...next, jobs: next.jobs.map(job => ({
       ...job, evaluation: next.evaluations[job.id], evaluationDeferred: next.deferred_evaluations[job.id],
+      freshness: next.freshness?.[job.id],
     })) });
   }
 

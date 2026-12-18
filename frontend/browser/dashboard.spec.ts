@@ -281,11 +281,16 @@ test("Run now explains missing sources and discovery settings save without runni
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Run now" }).click();
-  await expect(page.locator(".notice")).toContainText("Add an employer feed or turn on web search");
+  await expect(page.locator(".notice")).toContainText("Set up discovery in Settings");
   await page.goto("/#settings");
   const panel = page.locator(".discovery-settings");
   await expect(panel.getByRole("heading", { name: "Discovery" })).toBeVisible();
-  await expect(panel.getByRole("checkbox")).not.toBeChecked();
+  await expect(panel.getByLabel("Use TheirStack")).not.toBeChecked();
+  await expect(panel.getByText("One-time setup: create a free account")).toBeVisible();
+  await panel.getByLabel("Target roles").fill("AI Engineer\nData Engineer");
+  await panel.getByRole("button", { name: "Confirm search preferences" }).click();
+  await expect(panel.getByText("Search preferences confirmed.")).toBeVisible();
+  await panel.getByText("Advanced: add employer boards by hand").click();
   await panel.getByRole("button", { name: "Add employer board" }).click();
   await panel.getByLabel("Board name").fill("synthetic-board");
   await panel.getByRole("button", { name: "Save discovery settings" }).click();

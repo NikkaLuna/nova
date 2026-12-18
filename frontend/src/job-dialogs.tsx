@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
-import { api, centralDate, salary, status, type Job, type JobInput } from "./jobs";
+import { api, centralDate, freshnessLabel, salary, status, type Job, type JobInput } from "./jobs";
 import { JobSources } from "./discovery";
 import { MatchingPanel, type Evaluation } from "./matching";
 
@@ -249,7 +249,8 @@ export function JobDetails({ job, decide, edit, busy, refresh }: {
   const [dismiss, setDismiss] = useState(false);
   const canRestore = job.state === "dismissed" || (job.screening.status === "exclude" && !job.restored);
   return <div className="job-details">
-    <p className="detail-subtitle">{job.company || "Company unknown"} · {job.synthetic ? "Synthetic fixture" : "Manual entry"} · {status(job)}</p>
+    <p className="detail-subtitle">{job.company || "Company unknown"} · {job.synthetic ? "Synthetic fixture" : job.freshness ? "Discovered" : "Manual entry"} · {status(job)}
+      {job.freshness && <> · {freshnessLabel(job)}</>}</p>
     <div className="detail-actions">
       {canRestore && <button className="primary" disabled={busy} onClick={() => decide("restore")}>Restore for review</button>}
       {job.state === "saved" && <span className="badge">Saved</span>}

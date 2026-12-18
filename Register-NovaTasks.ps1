@@ -5,8 +5,9 @@ param(
 )
 
 # Opt-in Windows scheduling for Nova. Nothing is registered unless you run -Action Register and confirm.
-#   Nova Discovery : 8:30 AM and 4:30 PM daily. Nova decides what is due: active mode runs both,
-#                    passive mode runs Mondays at 8:30. A missed run catches up once when the PC is available.
+#   Nova Discovery : 8:30 AM and 4:30 PM daily, plus hourly 7 AM-10 PM. Nova decides what is due: active mode runs
+#                    both main runs and the free checks set in Settings; passive mode runs Mondays at 8:30.
+#                    A missed main run catches up once when the PC is available. TheirStack credits follow Settings.
 #   Nova Backup    : 6:30 PM daily verified backup, keeping 7 daily, 4 weekly and 12 monthly scheduled copies.
 # Tasks run as you, only while you are signed in, with no stored password. The dashboard does not need to be open.
 $ErrorActionPreference = 'Stop'
@@ -70,10 +71,14 @@ $DbArgument = if ($env:NOVA_DB_PATH) { " --db `"$env:NOVA_DB_PATH`"" } else { ''
 $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $Principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+# Hourly wake-ups from 7 AM to 10 PM for the free checks chosen in Settings. Nova skips any that are not due.
+$Hourly = New-ScheduledTaskTrigger -Daily -At '7:00AM'
+$Hourly.Repetition = (New-ScheduledTaskTrigger -Once -At '7:00AM' -RepetitionInterval (New-TimeSpan -Hours 1) `
+    -RepetitionDuration (New-TimeSpan -Hours 15)).Repetition
 $Tasks = @{
     'Nova Discovery' = @{
         Arguments = "-m backend.runner$DbArgument discover --scheduled"
-        Triggers = @((New-ScheduledTaskTrigger -Daily -At '8:30AM'), (New-ScheduledTaskTrigger -Daily -At '4:30PM'))
+        Triggers = @((New-ScheduledTaskTrigger -Daily -At '8:30AM'), (New-ScheduledTaskTrigger -Daily -At '4:30PM'), $Hourly)
     }
     'Nova Backup' = @{
         Arguments = "-m backend.runner$DbArgument backup"
