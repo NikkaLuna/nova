@@ -10,6 +10,10 @@ if (Get-Command node.exe -ErrorAction SilentlyContinue) { & node.exe --version }
 Write-Host "Frontend build exists $(Test-Path -LiteralPath 'frontend\dist\index.html')"
 Write-Host "Database $DataFile"
 Write-Host "Database exists $(Test-Path -LiteralPath $DataFile)"
+$BackupDir = Join-Path (Split-Path -Parent $DataFile) 'backups'
+$Backups = @(Get-ChildItem -LiteralPath $BackupDir -Directory -Filter 'nova-backup-*' -ErrorAction SilentlyContinue | Sort-Object Name)
+Write-Host "Backups folder $BackupDir"
+Write-Host "Backups found $($Backups.Count)$(if ($Backups.Count) { ", latest $($Backups[-1].Name)" })"
 try {
     $Health = Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
     Write-Host "Local service $($Health.app) phase $($Health.phase) mode $($Health.mode)"

@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.backup import backup_root, list_backups, verify_backup
 from backend.budget import Budget, BudgetExceeded, periods
 from backend.evaluation import EvaluationUnavailable, Matching, MockAdapter
 from backend.evidence import verified_intervals
@@ -57,7 +58,10 @@ def test_migration_preserves_saved_state_and_copies_v1_database(tmp_path):
     assert settings["first_name"] == "Taylor"
     assert {job.id: job.state for job in jobs}["sample-1"] == "saved"
     assert next(job for job in jobs if job.id == "sample-2").history[0].note == "Prior dismissal"
-    with closing(sqlite3.connect(path.with_name("nova.sqlite3.v1.bak"))) as backup:
+    (copy,) = list_backups(path)
+    assert copy.reason == "pre-migration-v1" and copy.schema_version == 1
+    verify_backup(path, copy.name)
+    with closing(sqlite3.connect(backup_root(path) / copy.name / "nova.sqlite3")) as backup:
         assert backup.execute("PRAGMA user_version").fetchone() == (1,)
         assert backup.execute("SELECT state FROM jobs WHERE id='sample-1'").fetchone() == ("saved",)
     with store.connect() as db:

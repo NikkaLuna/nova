@@ -2,7 +2,7 @@
 
 Nova is a local Windows dashboard for reviewing career opportunities. The offline demo starts with synthetic jobs, including eligible roles, excluded roles and postings that need more evidence. It runs in your browser and stores decisions on your computer.
 
-If you already ran Phase 1 on this computer, stop that PowerShell session before starting this build. Nova upgrades the same SQLite database and makes a verified copy of the original beside it first. Your Phase 1 jobs and decisions carry over.
+If you already ran Phase 1 on this computer, stop that PowerShell session before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of the original first. Your Phase 1 jobs and decisions carry over.
 
 ## Launch on Windows
 
@@ -55,9 +55,35 @@ JSON facts need an `id`, `text` and `source_evidence`. Optional fields include `
 
 Nova automatically matches existing manually entered postings after import, then matches new or updated postings as you save them. Unreviewed entries can inform provisional matches and rejected entries are skipped. Approvals are optional for matching. Sample facts support sample jobs and personal facts support manually entered jobs.
 
+## Back up and restore
+
+Nova keeps backups on this computer in a `backups` folder beside its database (`%LOCALAPPDATA%\Nova\backups` by default). Each backup is a new folder named with the date and time, so a backup never replaces an earlier one. Nova checks every backup when it makes it: file checksums, database integrity, schema version and record counts. Nova also makes a backup automatically before it upgrades your database. These copies are on the same disk, so also copy the `backups` folder to a USB drive or cloud folder from time to time.
+
+**Make a backup.** Open **Settings → Backups** and click **Back up now**, or run this in PowerShell from the project folder:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Backup-Nova.ps1 -Action Create
+```
+
+**See and check backups.** Use `-Action List` to see names, dates and record counts. Use `-Action Verify -Name <backup name>` (or **Verify** in Settings) to recheck one.
+
+**Restore a backup.** Restoring replaces your current Nova data, so it only runs while Nova is stopped and only after you confirm.
+
+1. Stop Nova with **Ctrl+C** in its PowerShell window.
+2. Run the following, using a name from `-Action List`:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Backup-Nova.ps1 -Action Restore -Name <backup name>
+   ```
+
+3. Type `RESTORE` when asked. Nova checks the backup, saves a backup of your current data first (marked "Before a restore"), then restores. If anything fails, your current data stays as it was.
+4. Start Nova again. If the backup came from an older version, Nova upgrades it on start after taking another backup.
+
+If Nova runs on a different port, add `-Port <number>` so the script can confirm Nova is stopped. Nova never deletes backups. Remove old ones yourself once you have newer verified copies. An older `phase1-demo.sqlite3.v1.bak` file from the Phase 2 upgrade may also exist. Nova leaves it alone.
+
 ## Diagnose or run tests
 
-To see the local service status, build status and database path, run this from a second PowerShell window.
+To see the local service status, build status, database path and latest backup, run this from a second PowerShell window.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-Nova.ps1

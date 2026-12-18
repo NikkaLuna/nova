@@ -4,6 +4,7 @@ import {
   ArrowUpRight, BarChart3, Bookmark, BriefcaseBusiness, CalendarDays, ChevronDown, Circle, CircleDot,
   ClipboardList, Flag, Folder, House, Plus, Search, Send, Settings as SettingsIcon,
 } from "lucide-react";
+import { Backups } from "./backups";
 import { Constellation, Moon, Orbit } from "./celestial";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
@@ -199,6 +200,7 @@ function Settings({ data, change, busy }: { data: Dashboard; change: (settings: 
       </dl>
     </section>
     <SimulatedBudget />
+    <Backups />
   </>;
 }
 

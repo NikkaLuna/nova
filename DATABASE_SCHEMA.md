@@ -11,6 +11,8 @@ Use stable primary keys, UTC timestamps and local display dates. Enable foreign 
 | applications, events, reminders | Job, submission time, submitted document version, source, frozen score, status events, first response, interview dates, notes and follow-up state. |
 | settings, usage, backups | Versioned preferences and mode, unique attempt ID, reservation and reconciliation state, reserved and actual cost, count toward the evaluation cap, price version, token counts, Central day and month, backup manifest and verification. |
 
+Implemented backups (Dec 18, 2026) use a manifest file in each backup folder rather than a table, so a restore cannot erase its own record. See ARCHITECTURE.md. A future `backups` table can log runs but must not be the only record.
+
 Index lookup IDs, state, due dates and posting time. A save or draft never counts as a submission. Preserve the exact submitted version after later edits.
 
 Discovery audit • Link each posting snapshot to its provider, search run, original URL, verified employer URL, published date if known, first seen, last checked, availability, evidence excerpts and source conflicts. Tie actual search actions and token spend to the shared usage ledger.

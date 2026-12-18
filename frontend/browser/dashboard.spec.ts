@@ -175,3 +175,15 @@ test("a single inventory import automatically evaluates an existing manual posti
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("This match uses unreviewed inventory evidence.")).toBeVisible();
 });
+
+test("create and verify a local backup from Settings without any restore control", async ({ page }) => {
+  await page.goto("/#settings");
+  const panel = page.locator("section", { has: page.getByRole("heading", { name: "Backups" }) });
+  await expect(panel.getByText("Backup-Nova.ps1 -Action Restore")).toBeVisible();
+  await panel.getByRole("button", { name: "Back up now" }).click();
+  await expect(panel.getByRole("status")).toContainText("Backup created and verified");
+  await expect(panel.getByText("Manual backup").first()).toBeVisible();
+  await panel.getByRole("button", { name: "Verify" }).first().click();
+  await expect(panel.getByRole("status")).toContainText("Checksums, integrity and records match");
+  await expect(page.getByRole("button", { name: /restore/i })).toHaveCount(0);
+});

@@ -9,7 +9,8 @@ from pydantic import BaseModel
 
 from .fixtures import sample_jobs
 from .job_urls import url_identity
-from .migrations import install_phase_two, upgrade_backup
+from .backup import create_backup
+from .migrations import CURRENT_VERSION, install_phase_two
 from .screening import JobInput, Screening, screen
 
 
@@ -65,15 +66,18 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 2:
+            if version == CURRENT_VERSION:
                 return
-            if version == 1:
-                upgrade_backup(self.path)
-            elif version == 0:
+            if version > CURRENT_VERSION:
+                raise RuntimeError("This database version is unsupported by Nova.")
+            if version == 0:
                 self.initialize_phase_one(db)
             else:
-                raise RuntimeError("This database version is unsupported by Nova.")
-            install_phase_two(db)
+                # Every upgrade of existing data starts from a new verified, timestamped backup.
+                # A failed backup raises here, so the upgrade is rolled back and never runs unprotected.
+                create_backup(self.path, f"pre-migration-v{version}")
+            if version < 2:
+                install_phase_two(db)
 
     def initialize_phase_one(self, db):
         db.execute("""CREATE TABLE jobs (

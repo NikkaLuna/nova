@@ -7,6 +7,12 @@ Read AGENTS.md and all planning files. Build phase 1 only. Use the reference ima
 ## 2 · Matching
 Follow AGENTS.md and implement phase 2. Build inventory approval, deterministic screening and scoring, validated evidence reuse and atomic budget enforcement for each attempt. Demonstrate the regression cases in TESTING.md with simulated model responses and keep real calls disabled.
 
+## Resuming after another assistant
+Read AGENTS.md and DEVELOPMENT_HANDOFF.md, inspect the files it lists and run the tests it names. Confirm the recorded results still hold, then continue with its next step. Update DEVELOPMENT_HANDOFF.md and STATUS.md when done.
+
+## 2a · Backup and restore (pulled forward, done Dec 18)
+Implemented ahead of Phase 3. See DEVELOPMENT_HANDOFF.md. The remaining phase 6 backup scope (scheduled runs, rotation, document checks) stays in prompts 4 and 6.
+
 ## 3 · Documents
 Follow WORD_TEMPLATE.md. Implement phase 3 using a synthetic two-page Word template with mixed formatting. Demonstrate an approved export and an overflow failure. Show original versus revised content. Report any real Word checks still required.
 

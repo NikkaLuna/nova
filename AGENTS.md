@@ -6,3 +6,16 @@ Use synthetic data in development. Keep personal files, credentials, databases, 
 Run applicable tests and builds, fix failures, report actual evidence. Distinguish fixture tests from real Windows, browser, Word and provider checks. Never label an inactive integration as connected. Provide simple PowerShell setup, start and diagnostic commands and a plain-English README.
 
 Read DISCOVERY.md for sourcing rules and required offline tests.
+
+# Shared development workflow
+The owner alternates between OpenAI Codex (this file) and Claude Code (CLAUDE.md). Both follow the same rules and documents. Neither has private instructions that change Nova's behaviour.
+
+**Before starting**, read DEVELOPMENT_HANDOFF.md first. It records the current state, the last changes and the next step. Then read ARCHITECTURE.md's current-implementation section and the planning files listed above that relate to the task. Inspect the actual code before trusting any summary.
+
+**While working:**
+- Follow ARCHITECTURE.md. Keep OpenAI as Nova's only LLM provider, behind the existing adapter and budget guard. Avoid unrelated refactoring and new dependencies unless the task needs them.
+- Never open, migrate, restore or overwrite the owner's live database (`%LOCALAPPDATA%\Nova\`) during development. Use temporary databases. A schema change bumps `CURRENT_VERSION` and adds required tables in backend/backup.py. The automatic pre-migration backup must keep working.
+- Restore only with the owner's explicit approval.
+- Do not commit or push without the owner's approval.
+
+**After finishing**, update DEVELOPMENT_HANDOFF.md (status, changes, files, tests with real results, open issues, next step) and STATUS.md. Update ARCHITECTURE.md for structural changes and DEVELOPMENT_PLAN.md when priorities change. Record decisions in the ARCHITECTURE.md decision table rather than only in chat.

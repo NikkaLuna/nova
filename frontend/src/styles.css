@@ -251,3 +251,7 @@ blockquote { margin: 4px 0; padding-left: 8px; border-left: 2px solid #a195ad; c
   .filter-bar { grid-template-columns: 1fr; }
   .form-grid.three { grid-template-columns: 1fr; }
 }
+.backup-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.backup-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #4a4652; border-radius: 9px; }
+.backup-list li > div { display: grid; gap: 3px; min-width: 0; }
+.backup-list code { font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }

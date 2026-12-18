@@ -1,21 +1,5 @@
-import os
-import sqlite3
-from contextlib import closing
-from pathlib import Path
-from uuid import uuid4
-
-
-def upgrade_backup(path: Path):
-    backup = path.with_name(f"{path.name}.v1.bak")
-    staging = path.with_name(f"{path.name}.{uuid4().hex}.backup-tmp")
-    try:
-        with closing(sqlite3.connect(path)) as source, closing(sqlite3.connect(staging)) as copy:
-            source.backup(copy)
-            if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise RuntimeError("Nova could not verify the database copy before upgrading.")
-        os.replace(staging, backup)
-    finally:
-        staging.unlink(missing_ok=True)
+# Bump with each schema change. backend/backup.py lists the required tables for every supported version.
+CURRENT_VERSION = 2
 
 
 def install_phase_two(db):

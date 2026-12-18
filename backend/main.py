@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .backup import BackupError, BackupInfo, create_backup, list_backups, verify_backup
 from .budget import Balance, BudgetExceeded
 from .evaluation import EvaluationUnavailable, Matching
 from .evidence import Evaluation, EvaluationSummary
@@ -217,6 +218,28 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
             raise HTTPException(404, "Job not found") from error
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
+
+    # Restore is intentionally absent from the web API. It runs offline through Backup-Nova.ps1
+    # while Nova is stopped and only with the owner's explicit approval.
+    @app.get("/api/backups")
+    def backups() -> list[BackupInfo]:
+        return list_backups(store.path)
+
+    @app.post("/api/backups", status_code=201)
+    def back_up_now() -> BackupInfo:
+        try:
+            return create_backup(store.path, "manual")
+        except BackupError as error:
+            raise HTTPException(409, f"The backup was not created. {error}") from error
+
+    @app.post("/api/backups/{name}/verify")
+    def verify(name: str) -> BackupInfo:
+        try:
+            return verify_backup(store.path, name)
+        except KeyError as error:
+            raise HTTPException(404, "Backup not found") from error
+        except BackupError as error:
+            raise HTTPException(409, f"Verification failed. {error}") from error
 
     @app.put("/api/preferences")
     def set_preferences(preferences: Preferences):
