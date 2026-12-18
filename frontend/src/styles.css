@@ -358,3 +358,28 @@ details.advanced > summary { cursor: pointer; color: var(--muted); }
 .ask-input:focus-within { outline: 2px solid #c5adcd; }
 .send { border: 0; color: inherit; cursor: pointer; }
 .send:disabled { opacity: .6; cursor: default; }
+
+/* Phase 6 analytics. Bars use one validated hue (#338ced passes 3:1 on the panel surface); text stays in text inks. */
+.analytics-filters { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 18px; }
+.section-title { margin: 22px 0 12px; font-size: clamp(22px, 2vw, 30px); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.stats.single { align-content: start; }
+.stat { display: grid; gap: 4px; padding: 14px 16px; }
+.stat strong { font: 400 clamp(30px, 2.6vw, 42px)/1 var(--serif); color: var(--ivory); }
+.chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }
+.chart { margin: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: #2f3039; }
+.chart figcaption { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.chart h3 { font-size: clamp(18px, 1.4vw, 22px); }
+.chart table { width: 100%; border-collapse: collapse; }
+.chart th, .chart td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #4a4652; }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bars li { display: grid; grid-template-columns: minmax(90px, 32%) 1fr 3ch; align-items: center; gap: 8px; }
+.bars li:focus-visible { outline: 2px solid #c5adcd; outline-offset: 2px; }
+.bar-label { color: var(--muted); overflow-wrap: anywhere; font-size: .9em; }
+.bar-track { height: 18px; display: flex; }
+.bar { display: block; min-width: 2px; height: 100%; background: #338ced; border-radius: 0 4px 4px 0; }
+.bar-value { color: var(--ivory); text-align: right; }
+.baselines { display: grid; gap: 10px; margin-top: 12px; }
+.baselines > button { justify-self: start; }
+@media (max-width: 900px) { .analytics-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (forced-colors: active) { .bar { background: CanvasText; } }

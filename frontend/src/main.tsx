@@ -4,6 +4,7 @@ import {
   ArrowUpRight, BarChart3, Bookmark, BriefcaseBusiness, CalendarDays, Circle, CircleDot,
   ClipboardList, Flag, Folder, House, Plus, Search, Settings as SettingsIcon,
 } from "lucide-react";
+import { AnalyticsPage } from "./analytics";
 import { Backups } from "./backups";
 import { Constellation, Moon, Orbit } from "./celestial";
 import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, type DiscoveryOverview, type DiscoveryRun } from "./discovery";
@@ -25,12 +26,12 @@ const navigation = [
   { id: "interviews", label: "Interviews", icon: CalendarDays, enabled: true },
   { id: "documents", label: "Documents", icon: Folder, enabled: true },
   { id: "experience", label: "Professional Experience", icon: BriefcaseBusiness, enabled: true },
-  { id: "analytics", label: "Analytics", icon: BarChart3 },
+  { id: "analytics", label: "Analytics", icon: BarChart3, enabled: true },
   { id: "settings", label: "Settings", icon: SettingsIcon, enabled: true },
 ] as const;
 
-type Page = "home" | "opportunities" | "saved" | "applications" | "interviews" | "documents" | "experience" | "settings";
-const validPages: Page[] = ["home", "opportunities", "saved", "applications", "interviews", "documents", "experience", "settings"];
+type Page = "home" | "opportunities" | "saved" | "applications" | "interviews" | "documents" | "experience" | "analytics" | "settings";
+const validPages: Page[] = ["home", "opportunities", "saved", "applications", "interviews", "documents", "experience", "analytics", "settings"];
 const currentPage = () => validPages.find(page => page === location.hash.slice(1).split("/")[0]) ?? "home";
 
 /** "#documents/<job id>/<kind>" opens or creates a tailored document for that job. */
@@ -321,6 +322,7 @@ function App() {
           discovery={discovery} runNow={() => void runNow()} busy={busy} tracking={tracking} trackingChanged={refresh} />}
         {data && page === "applications" && <ApplicationsPage changed={refresh} />}
         {data && page === "interviews" && <InterviewsPage />}
+        {data && page === "analytics" && <AnalyticsPage />}
         {data && (page === "opportunities" || page === "saved") && <Listings key={page}
           jobs={page === "saved" ? data.jobs.filter(job => job.state === "saved") : data.jobs}
           saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open} />}

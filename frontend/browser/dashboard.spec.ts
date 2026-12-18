@@ -343,3 +343,18 @@ test("track an application from the job dialog, follow up, prepare and ask Nova"
   await expect(page.locator(".ask").getByText("submitted 1 application", { exact: false })).toBeVisible();
   expect(jobId).toBeTruthy();
 });
+
+test("analytics shows rates with their counts, a table view and editable baselines", async ({ page }, info) => {
+  await page.goto("/#analytics");
+  await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible();
+  await expect(page.locator(".stat").filter({ hasText: "Submitted" })).toBeVisible();
+  await expect(page.getByText("Pay not posted")).toBeVisible();
+  const salary = page.locator(".chart").filter({ hasText: "Posted salary" });
+  await salary.getByRole("button", { name: "Show table" }).click();
+  await expect(salary.getByRole("columnheader", { name: "Annual pay, midpoint" })).toBeVisible();
+  await page.getByLabel("Score band").selectOption("");
+  await page.getByLabel("Tailoring a résumé", { exact: false }).fill("90");
+  await page.getByRole("button", { name: "Save baselines" }).click();
+  await expect(page.getByText("Baselines saved.")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("analytics.png"), fullPage: true });
+});

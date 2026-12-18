@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('List', 'Create', 'Verify', 'Restore')][string]$Action = 'List',
+    [ValidateSet('List', 'Create', 'Verify', 'Copy', 'Restore')][string]$Action = 'List',
+    [string]$Destination,
     [string]$Name,
     [ValidateRange(1024, 65535)][int]$Port = 8765,
     [switch]$Approve
@@ -14,12 +15,16 @@ $Python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $Python)) {
     throw 'Run Setup-Nova.ps1 first.'
 }
-if ($Action -in 'Verify', 'Restore' -and -not $Name) {
+if ($Action -in 'Verify', 'Copy', 'Restore' -and -not $Name) {
     throw 'Pass -Name with a backup name shown by -Action List.'
 }
 
 $Arguments = @($Action.ToLowerInvariant())
 if ($Name) { $Arguments += $Name }
+if ($Action -eq 'Copy') {
+    if (-not $Destination) { throw 'Pass -Destination with a folder on another drive, for example E:\NovaBackups.' }
+    $Arguments += $Destination
+}
 
 if ($Action -eq 'Restore') {
     $Running = $null

@@ -26,6 +26,12 @@ foreach ($TaskName in 'Nova Discovery', 'Nova Backup') {
 $RunnerLog = Join-Path (Split-Path -Parent $DataFile) 'nova-runner.log'
 if (Test-Path -LiteralPath $RunnerLog) { Write-Host "Last runner entry $(Get-Content -LiteralPath $RunnerLog -Tail 1)" }
 Write-Host "OpenAI key for paid search $(if ($env:OPENAI_API_KEY) { 'present in this session' } else { 'absent - web search stays paused' })"
+$TheirStackKey = if ($env:THEIRSTACK_API_KEY) { $true } else { [bool][Environment]::GetEnvironmentVariable('THEIRSTACK_API_KEY', 'User') }
+Write-Host "TheirStack key $(if ($TheirStackKey) { 'configured' } else { 'not configured' })"
+if (Test-Path -LiteralPath $Python) {
+    # Read-only scan of tracked files, the runner log and backups. Prints file names, never secrets.
+    & $Python -m backend.privacy
+}
 try {
     $Health = Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
     Write-Host "Local service $($Health.app) phase $($Health.phase) mode $($Health.mode)"
@@ -33,7 +39,7 @@ try {
         $Discovery = Invoke-RestMethod "http://127.0.0.1:$Port/api/discovery" -TimeoutSec 2
         Write-Host "Discovery boards $($Discovery.settings.feeds.Count), paid search $($Discovery.settings.paid_search), last run $(if ($Discovery.last_run) { "$($Discovery.last_run.status) $($Discovery.last_run.finished_at)" } else { 'never' })"
     } catch {
-        Write-Host 'Discovery status unavailable. Restart Nova to load Phase 4.'
+        Write-Host 'Discovery status unavailable. Restart Nova to load the current version.'
     }
 } catch {
     Write-Host 'Local service is stopped or unavailable. Run Start-Nova.ps1.'

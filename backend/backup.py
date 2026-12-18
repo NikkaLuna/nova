@@ -282,6 +282,31 @@ def verify_backup(db_path: Path, name: str) -> BackupInfo:
     return verify_folder(folder_for(db_path, name), name)
 
 
+def copy_backup(db_path: Path, name: str, destination: Path) -> Path:
+    """Copy a verified backup to another folder (for example a USB drive) and verify the copy there.
+
+    Same-device backups cannot survive a disk failure. The owner chooses the destination. Nothing is overwritten,
+    and a copy that fails verification is removed again.
+    """
+    verify_backup(db_path, name)
+    destination = Path(destination).resolve()
+    root = backup_root(db_path).resolve()
+    if destination == root or root in destination.parents:
+        raise BackupError("Choose a folder outside Nova's own backups folder, ideally on another drive.")
+    if not destination.is_dir():
+        raise BackupError(f"The destination folder {destination} does not exist.")
+    target = destination / name
+    if target.exists():
+        raise BackupError(f"{target} already exists. Nothing was overwritten.")
+    shutil.copytree(folder_for(db_path, name), target)
+    try:
+        verify_folder(target, name)
+    except Exception:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    return target
+
+
 SCHEDULED = "scheduled"
 RETAIN = {"daily": 7, "weekly": 4, "monthly": 12}
 CENTRAL = ZoneInfo("America/Chicago")
@@ -408,6 +433,9 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("list", help="List backups")
     commands.add_parser("create", help="Create and verify a backup")
     commands.add_parser("verify", help="Verify a backup").add_argument("name")
+    copy = commands.add_parser("copy", help="Copy a verified backup to another folder and verify the copy")
+    copy.add_argument("name")
+    copy.add_argument("destination")
     restore = commands.add_parser("restore", help="Restore a backup while Nova is stopped")
     restore.add_argument("name")
     restore.add_argument("--approve", action="store_true", help="Confirm the owner approved this restore")
@@ -428,6 +456,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "verify":
             info = verify_backup(db_path, args.name)
             print(f"Backup verified: {info.name} (schema {info.schema_version}, checksums, integrity and records match)")
+        elif args.command == "copy":
+            target = copy_backup(db_path, args.name, Path(args.destination))
+            print(f"Backup copied and verified: {target}")
         else:
             result = restore_backup(db_path, args.name, approved=args.approve)
             print(f"Restored {result['restored']}.")

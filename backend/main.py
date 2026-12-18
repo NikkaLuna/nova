@@ -3,6 +3,7 @@ import hashlib
 import binascii
 import json
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -12,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .analytics import Analytics, Baselines, Filters
 from .assistant import Assistant, Question
 from .backup import BackupError, BackupInfo, create_backup, list_backups, verify_backup
 from .budget import Balance, BudgetExceeded
@@ -117,6 +119,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
     tracking = Tracking(store)
     assistant = Assistant(store, matching, tracking)
+    analytics = Analytics(store, matching, tracking, roles=lambda: discovery.settings().roles)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -128,7 +131,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
 
     @app.get("/api/health")
     def health():
-        return {"app": "Nova", "phase": 5, "mode": "local"}
+        return {"app": "Nova", "phase": 6, "mode": "local"}
 
     # Reading discovery state never starts a run or any paid work. Only Run now and the scheduled runner do.
     @app.get("/api/discovery")
@@ -226,6 +229,19 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
             raise HTTPException(409, "The submitted file is missing or changed on disk since it was approved.")
         return FileResponse(path, filename=path.name,
                             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+
+    # Analytics only reads records. Baselines are the owner's own estimates of manual effort.
+    @app.get("/api/analytics")
+    def analytics_report(start: date | None = None, end: date | None = None, family: str = "", source: str = "",
+                         band: str = ""):
+        try:
+            return analytics.report(Filters(start=start, end=end, family=family, source=source, band=band))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
+    @app.put("/api/analytics/baselines")
+    def analytics_baselines(baselines: Baselines) -> Baselines:
+        return analytics.set_baselines(baselines)
 
     # Ask Nova is read-only: it answers from stored records and never changes data or spends budget.
     @app.post("/api/ask")
