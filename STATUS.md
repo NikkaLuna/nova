@@ -1,6 +1,6 @@
 # Nova status
 
-Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner's functional review. **Phase 4B.1 is provisionally approved; 4B.2 measurement continues.** **Phase 5 (tracking) is provisionally approved; the owner validates it in normal use. Phase 6 (reporting and release) is implemented and pending review.** RELEASE_NOTES.md lists owner checks, optional services, limitations and future enhancements. The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
+Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner's functional review. **Phase 4B.1 is provisionally approved; 4B.2 measurement continues.** **The core roadmap (Phases 1–6) is complete. Phases 5 and 6 are provisionally approved, and Nova is in stabilization and real-world evaluation.** RELEASE_NOTES.md lists owner checks, optional services, limitations and future enhancements. The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
 
 Nova serves the local dashboard, sample and manual jobs, screening, save/dismiss/restore, and decision history. Nova matches manual postings automatically on inventory import and on posting creation or updates. Approval is optional for matching. Evaluations that cite unreviewed entries are provisional and rejected facts are excluded. Evaluation reuse and simulated budget protections remain in place.
 
@@ -106,4 +106,4 @@ Phase 3:
 
 ## Next prompt
 
-The owner reviews Phase 6 and works through the checklist in RELEASE_NOTES.md, including a real clean install and an off-device backup copy. 4B.2 measurement continues on the free tier. 4B.3 and any paid plan need explicit approval. After that, choose enhancements from RELEASE_NOTES.md as needed.
+None scheduled. Nova is in stabilization: the owner validates it through normal use (RELEASE_NOTES.md checklist) and will ask for targeted fixes or enhancements. 4B.2 stays open. 4B.3, optional enhancements and paid plans stay deferred until the owner approves them.

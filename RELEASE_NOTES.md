@@ -17,6 +17,7 @@ These can't be proven by the automated tests, which use temporary databases and 
 - [ ] **Word page checks:** generate one résumé with Word installed and confirm the page count.
 - [ ] **Scheduled tasks (optional):** if you want automatic discovery and backups, run `Register-NovaTasks.ps1 -Action Register` and confirm both tasks run once.
 - [ ] **Phase 4B.2:** keep using TheirStack on the free tier and review **Settings → Discovery → coverage report** after a few weeks.
+- [ ] **Everyday use:** check discovery (Phase 4), application tracking, follow-ups, interview prep and Ask Nova (Phase 5), and Analytics (Phase 6) against your real search. Report anything wrong as a targeted fix request.
 
 ## Optional services (all off unless you turn them on)
 | Service | What it adds | How to turn it on | Cost |

@@ -5,11 +5,15 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 ## Current state • December 18, 2026
 - Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Do not revisit résumé pagination or whitespace; the owner made it an optional low-priority enhancement.
 - **Phase 4 discovery** (branch `phase-4-discovery`, last commit `c8d7f96`) is pending the owner's functional review. **Phase 4B.1 is provisionally approved**: live TheirStack discovery works with the owner's key. **4B.2 stays open** for real-world measurement. **4B.3 is deferred** until the owner approves it.
+- **The core roadmap is complete, and Nova is in stabilization and real-world evaluation (Dec 18).** Do no new development, refactoring or testing unless the owner asks for a targeted fix. Phase 6 is provisionally approved. Outstanding manual checks are in RELEASE_NOTES.md.
 - **Phase 5 tracking is provisionally approved** (branch `phase-5-tracking`, `bd1081d`); the owner validates it through normal use. **Phase 6 is implemented on branch `phase-6-release` and pending owner review.** It makes no schema change. Health reports `phase: 6`, which Start-Nova.ps1 checks. The schema is **version 6**. On the next start the owner's Nova makes a verified `pre-migration-v5` backup, then adds the four tracking tables. Start-Nova.ps1 now expects health `phase: 5`, so stop the old session with Ctrl+C before starting.
 - No paid plan and no recurring charge without approval. All planned phases are now built; further work comes from RELEASE_NOTES.md enhancements or owner requests.
 - Paid web search and Windows tasks are off until the owner turns them on (Settings → Discovery, and `Register-NovaTasks.ps1 -Action Register`).
 
 ## Session log
+
+### 2026-12-18 · Claude Code · Roadmap complete, stabilization begins
+The owner provisionally approved Phase 6 and closed the core roadmap. DEVELOPMENT_PLAN.md, STATUS.md and RELEASE_NOTES.md now describe the stabilization period, the preserved checkpoints and the outstanding manual checks. This was a documentation-only commit on `phase-6-release`, with no code changes and no tests run.
 
 ### 2026-12-18 · Claude Code · Phase 6 reporting and release
 The owner provisionally approved Phase 5, kept 4B.2 open and 4B.3 deferred, and asked for Phase 6.

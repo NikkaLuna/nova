@@ -24,7 +24,7 @@ The owner chose to pull backup and restore forward from phase 6 before phase 3, 
 | 4. Discovery | Implemented Dec 18, **pending owner review**. Employer feeds, opt-in paid web search, Run now, schedules with catch-up, review list, opt-in Task Scheduler, scheduled backup with 7/4/12 rotation. See DEVELOPMENT_HANDOFF.md. |
 | 4B. High-freshness multi-source discovery | **4B.1 provisionally approved (Dec 18)**; the owner confirmed live TheirStack discovery works. **4B.2 stays open** as ongoing real-world measurement on the free tier, alongside later phases. 4B.3 (email alerts) is deferred until the owner approves it. No paid plan. |
 | 5. Tracking | **Provisionally approved (Dec 18)** on automated tests; the owner validates it through normal use. Branch `phase-5-tracking` (`bd1081d`). It has no dependency on 4B.2: tracking, reminders, interview prep and Ask Nova use stored jobs, documents and evaluations, whatever source found them. Scope: every approved status with corrections and skipped stages; dates, posting snapshot, contacts, salary notes and frozen submitted documents; Home follow-ups (complete, snooze, dismiss); interview dates, notes and on-demand preparation; a read-only Ask Nova panel that cites records. Interview prep and Ask Nova run locally at no cost. Model-assisted versions are deferred and would reuse the budget guard. |
-| 6. Reporting and release | **Implemented (Dec 18), pending owner review** on branch `phase-6-release`, started from `bd1081d`. Scope: an Analytics page (filters for dates, job family, source and score band; numerators, denominators, pending cases and cohort age; rejection rate; time to first human response; posted salary distribution; estimated time saved against editable baselines; actual OpenAI cost and TheirStack credits, kept separate); a privacy scan; off-device backup copies to a folder the owner chooses (verified after copying); an all-version upgrade test; updated diagnostics; release notes listing real-device checks, optional provider steps, limitations and future enhancements. No new paid services. A real clean-Windows install is an owner check. 4B.2 stays open and 4B.3 stays deferred. |
+| 6. Reporting and release | **Provisionally approved (Dec 18)**, branch `phase-6-release` (`1d61c67`), started from `bd1081d`. Scope: an Analytics page (filters for dates, job family, source and score band; numerators, denominators, pending cases and cohort age; rejection rate; time to first human response; posted salary distribution; estimated time saved against editable baselines; actual OpenAI cost and TheirStack credits, kept separate); a privacy scan; off-device backup copies to a folder the owner chooses (verified after copying); an all-version upgrade test; updated diagnostics; release notes listing real-device checks, optional provider steps, limitations and future enhancements. No new paid services. A real clean-Windows install is an owner check. 4B.2 stays open and 4B.3 stays deferred. |
 
 ## Phase 4B · High-freshness multi-source discovery (owner requirement, Dec 18, 2026)
 **Hard requirement:** find relevant openings within 48 hours of their original publication. Public web search alone is not assumed to give adequate coverage. The owner prefers minimal setup and upkeep, but will configure job-alert emails if that is the most reliable source.
@@ -95,5 +95,27 @@ Outstanding decisions (owner), as originally listed:
 - **Undated postings.** Decide whether they appear in a separate "date unknown" list or stay hidden.
 - **Preference setup.** Choose the defaults Nova derives from your profile and screening rules for you to confirm: role families, keywords, location, pay floor and exclusions.
 - **Freshness evidence.** Decide what counts as a verified publication date. For example: ATS `first_published` or `publishedAt` counts, JSON-LD `datePosted` counts only when it agrees with the employer, and a search index date never counts.
+
+## Stabilization and real-world evaluation (from Dec 18, 2026)
+**The core roadmap (Phases 1–6) is complete.** Phases 5 and 6 are provisionally approved on automated tests. The owner validates Nova through normal use over the coming months.
+
+During this period:
+- **No new development, refactoring or testing** unless the owner asks for a targeted fix or enhancement.
+- **4B.2 stays open:** measure discovery on the TheirStack free tier.
+- **Deferred:** 4B.3 (email alerts) and every optional enhancement in RELEASE_NOTES.md.
+- **No paid subscriptions**, and nothing is pushed without approval.
+- **All branches and recovery checkpoints are preserved:** `phase-3-checkpoint` (`67fd12b`), `phase-3-resume-optimization` (`a6cba93`), `phase-4-discovery` (`c8d7f96`), `phase-5-tracking` (`bd1081d`) and `phase-6-release` (latest).
+
+Outstanding manual validation is listed in RELEASE_NOTES.md under "Checks only you can do":
+- a clean install
+- upgrading the real data
+- a restore rehearsal into a separate database
+- an off-device backup copy
+- Word page checks
+- optional scheduled tasks
+- 4B.2 measurement
+- day-to-day use of Phase 4 discovery, Phase 5 tracking and Phase 6 analytics
+
+For a fix request, start from `phase-6-release`, follow AGENTS.md, keep the change focused and run the tests for the area changed.
 
 Each phase that changes the schema must add a migration step and the backup table list described in ARCHITECTURE.md. DEVELOPMENT_HANDOFF.md records progress within the current step.
