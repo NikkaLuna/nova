@@ -453,6 +453,19 @@ def apply_spacing(data: bytes, roles: list[str], pages: list[int]) -> bytes:
     return buffer.getvalue()
 
 
+def keep_blocks(data: bytes, roles: list[str]) -> bytes:
+    """Repair page flow using pagination flags, leaving the template typography and spacing intact."""
+    document = load(data)
+    for paragraph, role in zip(document.paragraphs, roles):
+        if role in {"heading", "position", "engagement", "project"}:
+            paragraph.paragraph_format.keep_with_next = True
+        if role in {"heading", "position", "engagement", "project", "bullet"}:
+            paragraph.paragraph_format.keep_together = True
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
 def plain_text(data: bytes) -> list[str]:
     return [normalize(paragraph.text) for paragraph in load(data).paragraphs]
 

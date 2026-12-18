@@ -19,7 +19,11 @@ interface Template {
 }
 interface Line { id: string; text: string; fact_ids: string[]; lead_in: string; rationale: string; origin: string }
 interface Group { item_id: string; bullets: Line[]; candidates: string[] }
-interface PageCheck { status: string; pages: number | null; target: number; renderer: string; checked_at: string; notes: string[] }
+interface PageCheck {
+  status: string; pages: number | null; target: number; renderer: string; checked_at: string; notes: string[];
+  bottom_whitespace_pt?: number | null; remaining_body_pt?: number | null;
+  first_page_whitespace_pt?: number | null;
+}
 interface FactView { text: string; status: State; trusted: boolean; version: number; section: string; evidence: string }
 export interface DocumentView {
   id: string; job_id: string; kind: Kind; revision: number; origin: string;
@@ -459,6 +463,10 @@ function DocumentScreen({ jobId, kind }: { jobId: string; kind: Kind }) {
       {view.content.notes?.map(note => <p key={note} className="muted">{note}</p>)}
       {view.page_check && <><h4>Page check</h4>
         <p>{view.page_check.status}{view.page_check.renderer && ` · ${view.page_check.renderer}`} · {centralDate(view.page_check.checked_at)}</p>
+        {view.kind === "resume" && view.page_check.bottom_whitespace_pt != null &&
+          <p>Bottom whitespace including the margin
+            {view.page_check.first_page_whitespace_pt != null && ` · Page 1 ${(view.page_check.first_page_whitespace_pt / 72).toFixed(2)}″`}
+            {` · Last page ${(view.page_check.bottom_whitespace_pt / 72).toFixed(2)}″`}</p>}
         {view.page_check.notes.map(note => <p key={note} className="muted">{note}</p>)}</>}
       {view.ats && <><h4>ATS keywords</h4>
         <p>Shown · {view.ats.covered.join(", ") || "none"}</p>

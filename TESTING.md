@@ -59,7 +59,9 @@ Streamlined workflow (Dec 18) • tests/test_streamlined_documents.py covers:
 - the local cover letter as signed, connected prose
 - the OpenAI full-letter pass: placeholders resolved locally, no names, contact details or employer labels sent, invented claims falling back to the local letter, and an invalid middle paragraph dropped
 - both files downloadable for one job
-- spare room on page two used for one relevant, distinct bullet (at most two), with weak leftovers skipped
+- page-two trials can add more than two distinct relevant bullets, skip weak leftovers, and continue with shorter sourced text when a longer bullet overflows
+- profile import order leaves each template engagement under the correct employer
+- a known one- or three-page result does not export through the one-click flow
 - an addition refused when it would strand a section title, or when it nearly copies a bullet already shown
 - stranded-title detection
 

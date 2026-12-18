@@ -3,22 +3,20 @@
 Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claude Code via CLAUDE.md). Read this first, then ARCHITECTURE.md. Update it at the end of every work session. Put the newest session first and keep older entries brief.
 
 ## Current state • December 18, 2026
-- Phases 1 and 2 are complete. **Phase 3 is implemented but NOT approved or complete.** The owner committed it on Dec 18 as a recovery checkpoint (local branch `phase-3-checkpoint`, not pushed). The streamlined one-click workflow, live-test fixes and spare-room bullets are described in the sessions below.
-- **Unresolved, blocking Phase 3 approval: excessive white space on page two of generated résumés.** The owner still sees too much empty space below Education in the live Cohere Health résumé.
-  - The latest fix (`use_space()`, up to two extra bullets) reduced the measured gap on a copy from about 68 pt to about 32 pt.
-  - The owner has not confirmed the result in the live app. Additions are limited by what fits without a third page or a stranded title, and by the relevance floor.
-  - Possible next steps (need owner direction):
-    - allow more than two additions
-    - lower the relevance floor
-    - prefer page-two sections for additions
-    - apply the approved page-two spacing at a higher fill threshold (currently only below 60% fill)
-    - choose shorter bullets that fit the remaining gap
-  - Template fonts and margins must not change.
-- **Next step: resolve the page-two white space with the owner, then get Phase 3 approved.** Do not start Phase 4 (Discovery) until the owner approves Phase 3.
+- Phases 1–3 are complete. The owner visually approved the regenerated Cohere Health résumé and authorized a local commit on `phase-3-resume-optimization`. The recovery checkpoint remains at `67fd12b6d69180fe48998d39d193dadd69a0bacd`. Word measured 104 pt of total page-two whitespace at the checkpoint and 38 pt on the approved export.
+- **Next step is Phase 4 discovery.** See DEVELOPMENT_PLAN.md, CODEX_PROMPTS.md and DISCOVERY.md. The owner's database was untouched during Phase 3 development. The approval changed documentation only, so the completed Phase 3 tests were retained without rerunning them.
 - The schema is **version 3** and the streamlined redesign adds no schema change (its settings use the existing `settings` table). The owner's live Nova on port 8765 still ran phase-2 code at the end of the session. On restart (Ctrl+C, Setup-Nova.ps1 once for python-docx, then Start-Nova.ps1), Nova makes a verified `pre-migration-v2` backup, documents folder included, and then upgrades. This was rehearsed on a copy of the latest verified backup.
 - The owner's remaining step is in the app. The first **Generate résumé** click shows the one-time setup: choose the template, glance at the prefilled profile, keep "trusted inventory" ticked, then click Confirm.
 
 ## Session log
+
+### 2026-12-18 · Codex · Word layout and résumé optimization
+
+- Word now measures the bottom of the last visible body line and distinguishes the gap to the paper edge from space above the bottom margin. Paragraph start and end pages detect stranded titles and split bullets. The checkpoint's Cohere formatting-reference copy had 68 pt total whitespace and 32 pt above the margin. An exploratory baseline using the original master without the additional skills section had 152 pt total and one split bullet.
+- Template-backed engagements stay under their employer even when inventory prefill changes profile sort order. The checkpoint could otherwise produce a one-page résumé missing both engagements in a fresh setup.
+- The fitter tries the approved page-two spacing when the gap is large and measures relevant, distinct additions starting on page two. Once page two meets the target, a useful page-one addition can fit without undoing it. The search continues past the old two-bullet cap, can try shorter sourced wording, and keeps the original relevance floor. Known page-count and page-flow defects block export, including a failed recheck after known overflow.
+- Implementation spans `backend/tailoring.py`, `backend/word_template.py`, `backend/word_pages.py`, `backend/documents.py`, `tools/Measure-WordDocument.ps1` and the Documents check display. No schema, dependency, matching, budget, or provider changes.
+- Verification: 119 pytest, 9 Vitest, production build and 8 Edge smoke tests passed. A running Uvicorn app with private temporary data generated the actual Cohere posting from the owner's copied inventory and original 45-paragraph master. Word verified exactly two pages with 24 evidence bullets, seven inventory-supported skills and bottom gaps of 45 and 38 pt. Both pages were inspected using the PDF rendered by Word. Three additional test postings (Python Backend Engineer, Data Platform Engineer and Enterprise Integration Engineer) also produced two pages in Word. Some retained 71 pt on page two after the bounded search. No paid calls were made.
 
 ### 2026-12-18 · Claude Code · Use spare room on page two (owner request)
 The owner saw spare room below Education on the Cohere Health résumé. Fitting stopped as soon as Word verified two pages; it only added content when the résumé came out at one page.

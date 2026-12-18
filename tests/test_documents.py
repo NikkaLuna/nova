@@ -192,7 +192,8 @@ def test_overflow_and_sparse_pages(tmp_path):
     view = sparse.check(sparse.create(other.id, "resume").id)
     assert view.page_check["status"] == "underflow" and view.page_check["pages"] == 1
     assert any("Added" in note for note in view.page_check["notes"])
-    assert sum(len(group["candidates"]) for group in view.content["groups"]) == 0
+    assert any(group["candidates"] for group in view.content["groups"])  # Weak facts never pad a sparse résumé.
+    assert not view.exported
 
 
 def test_missing_renderer_requires_manual_page_confirmation(tmp_path):

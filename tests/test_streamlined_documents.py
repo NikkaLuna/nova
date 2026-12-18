@@ -361,12 +361,12 @@ def bullets_of(view):
     return [line for group in view.content["groups"] for line in group["bullets"]]
 
 
-def test_spare_room_on_page_two_gets_up_to_two_distinct_relevant_bullets(tmp_path):
+def test_spare_room_uses_distinct_relevant_bullets_and_skips_weak_evidence(tmp_path):
     from backend.tailoring import stranded_titles
     assert stranded_titles(["heading", "bullet", "position", "spacer", "bullet"], [1, 1, 1, 2, 2]) == 1
     assert stranded_titles(["heading", "bullet"], [1, 1]) == 0 and stranded_titles(["heading"], [1, 2]) is None
 
-    _, roomy, job2, _ = ready(tmp_path / "roomy", renderer=FakeRenderer(usable=330.0))
+    _, roomy, job2, _ = ready(tmp_path / "roomy", renderer=StrandingRenderer(limit=100, usable=330.0))
     more = roomy.generate(job2.id, "resume")
     assert more.page_check["pages"] == 2
     extra = [line for line in bullets_of(more) if "remaining space" in line["rationale"]]
@@ -379,7 +379,7 @@ def test_spare_room_on_page_two_gets_up_to_two_distinct_relevant_bullets(tmp_pat
 
 
 def test_extra_bullet_is_refused_when_it_strands_a_title_or_repeats_evidence(tmp_path):
-    store, docs, job, _ = ready(tmp_path, renderer=FakeRenderer(usable=330.0))
+    store, docs, job, _ = ready(tmp_path, renderer=StrandingRenderer(limit=100, usable=330.0))
     plain = docs.generate(job.id, "resume")
     count = len([line for line in bullets_of(plain) if "remaining space" in line["rationale"]])
     assert count >= 1
@@ -392,8 +392,114 @@ def test_extra_bullet_is_refused_when_it_strands_a_title_or_repeats_evidence(tmp
     assert any("section title alone" in note for note in stranded.page_check["notes"])
 
     # A near-copy of a bullet already shown is never added.
-    docs.renderer = FakeRenderer(usable=330.0)
+    docs.renderer = StrandingRenderer(limit=100, usable=330.0)
     Inventory(store).ingest([facts()[0].model_copy(update={"id": "H-9", "text": facts()[0].text.replace("12", "12")
                                                            + " Again."})])
     again = docs.regenerate(plain.id)
     assert "H-9" not in {fact_id for line in bullets_of(again) for fact_id in line["fact_ids"]}
+
+
+def test_import_order_cannot_orphan_template_engagements(tmp_path):
+    store, docs, job, _ = ready(tmp_path)
+    from backend.profile import NewItem
+    excluded = docs.profile.add(NewItem(kind="position", value={
+        "text": "Another employer | Test Engineer", "include": False,
+    }))
+    with store.connect(write=True) as db:
+        db.execute("UPDATE profile_items SET sort = 2 WHERE id = ?", (excluded.id,))
+        db.execute("UPDATE profile_items SET sort = 1 WHERE kind = 'position' AND id != ?", (excluded.id,))
+        db.execute("UPDATE profile_items SET sort = 50 WHERE kind = 'engagement'")
+    view = docs.generate(job.id, "resume")
+    shown = {fact for line in bullets_of(view) for fact in line["fact_ids"]}
+    assert any(item.startswith("H-") for item in shown)
+    assert any(item.startswith("C-") for item in shown)
+    assert view.exported
+
+
+def test_word_trial_keeps_trying_page_two_candidates_and_shorter_wording(tmp_path, monkeypatch):
+    from backend.tailoring import compact_claim, shorter_equivalent
+    from backend.word_template import load
+    from backend.word_pages import Measurement
+
+    class PageTwoRenderer(FakeRenderer):
+        def __init__(self):
+            super().__init__()
+            self.trials = []
+
+        def measure(self, data):
+            paragraphs = [paragraph.text for paragraph in load(data).paragraphs]
+            cedar = next(i for i, text in enumerate(paragraphs) if text.startswith("Client Engagement: Cedar"))
+            seen = [text for text in paragraphs if text.startswith(("Zinc", "Oak", "Elm", "Birch", "Ash"))]
+            self.trials.append(seen)
+            pages = [1] * cedar + [2] * (len(paragraphs) - cedar)
+            if any(text.startswith("Zinc") or "in order to" in text for text in seen):
+                return Measurement(pages=3, paragraph_pages=pages, fill=0.1, renderer=self.name)
+            gap = 105 - 18 * len(seen)
+            return Measurement(pages=2, paragraph_pages=pages, paragraph_end_pages=pages,
+                               fill=round((720 - (gap - 36)) / 720, 3),
+                               bottom_whitespace_pt=gap, remaining_body_pt=gap - 36, renderer=self.name)
+
+    renderer = PageTwoRenderer()
+    store, docs, job, _ = ready(tmp_path, renderer=renderer)
+    root = facts()[4]
+    texts = [
+        ("Z-1", "Zinc safeguard reviewed SQL releases with synthetic policy checks."),
+        ("Z-2", "Oak queue linked test alerts in order to notify 7 fictional services."),
+        ("Z-3", "Elm tooling audited warehouse scripts for English fixtures."),
+        ("Z-4", "Birch telemetry reconciled mock schemas each hour."),
+    ]
+    cedar_section = facts()[5].project_id
+    Inventory(store).ingest([root.model_copy(update={"id": key, "text": text, "project_id": cedar_section})
+                             for key, text in texts])
+    monkeypatch.setattr("backend.tailoring.lexical_scores", lambda *args: {"C-1": 100, "C-3": 100})
+    rankings = dict(zip((key for key, _ in texts), [9, 8, 7, 6]))
+    monkeypatch.setattr("backend.tailoring.fact_scores", lambda *args: ({
+        "H-1": 10, "H-2": 10, "H-3": 10, "C-1": 10, "C-3": 10, "P-1": 10, "P-2": 10,
+    } | rankings))
+    view = docs.generate(job.id, "resume")
+    added = {line["fact_ids"][0]: line["text"] for line in bullets_of(view)
+             if "remaining space" in line["rationale"]}
+    assert set(added) == {"Z-2", "Z-3", "Z-4"}
+    assert added["Z-2"] == shorter_equivalent(texts[1][1]) and "7 fictional services" in added["Z-2"]
+    assert view.page_check["bottom_whitespace_pt"] == 51
+    assert view.exported and view.page_check["pages"] == 2
+    claim = "Built the warehouse data reconciliation workflow with the operations team"
+    assert compact_claim(claim + ", supporting migration planning.") == claim + "."
+    for trailing in ("supporting 12 planned migrations.", "supporting a pilot only."):
+        text = f"{claim}, {trailing}"
+        assert compact_claim(text) == text
+
+
+def test_word_verified_wrong_page_count_blocks_one_click_export(tmp_path):
+    for line_height, expected in [(120, "overflow"), (5000, "underflow")]:
+        _, docs, job, _ = ready(tmp_path / expected, renderer=FakeRenderer(usable=line_height))
+        view = docs.generate(job.id, "resume")
+        assert view.page_check["status"] == expected
+        assert not view.exported and view.download_revision is None
+
+
+def test_space_available_on_page_one_can_be_used_without_hurting_page_two():
+    from backend.tailoring import space_improved
+    from backend.word_pages import Measurement
+
+    before = Measurement(pages=2, paragraph_pages=[1, 2], fill=.98, renderer="Fixture",
+                         first_page_whitespace_pt=85, bottom_whitespace_pt=47)
+    assert space_improved(before, before.model_copy(update={"first_page_whitespace_pt": 52}))
+    assert not space_improved(before, before.model_copy(update={
+        "first_page_whitespace_pt": 52, "bottom_whitespace_pt": 61,
+    }))
+
+
+def test_interrupted_recheck_does_not_export_known_overflow(tmp_path):
+    from backend.word_pages import RendererUnavailable
+
+    class InterruptedRenderer(FakeRenderer):
+        def measure(self, data):
+            if self.calls:
+                raise RendererUnavailable("Word was interrupted.")
+            return super().measure(data)
+
+    _, docs, job, _ = ready(tmp_path, renderer=InterruptedRenderer(usable=120))
+    view = docs.generate(job.id, "resume")
+    assert view.page_check["status"] == "overflow"
+    assert view.page_check["pages"] is None and not view.exported

@@ -423,7 +423,9 @@ class Documents:
         """Background checks after any draft or edit. Exports unless a genuine problem needs the owner."""
         view = self.check(document_id, in_place=True)
         blockers = [issue for issue in view.issues if not self._page_issue(issue)]
-        if blockers or view.exported:
+        resume_layout_failed = (view.kind == "resume" and view.page_check is not None
+                                and view.page_check["status"] in {"underflow", "overflow", "layout"})
+        if blockers or resume_layout_failed or view.exported:
             return view
         try:
             return self._write_export(document_id, view.revision, confirm_pages=False, remeasure=False)
@@ -463,8 +465,11 @@ class Documents:
             issues.append(f"The Word file was not saved: {page_check['export_error']} Choose Try again, or Edit or "
                           f"Regenerate if the reason points to the content.")
         elif page_check["status"] in {"overflow", "underflow"}:
-            issues.append(f"The page check found {page_check['pages']} page{'s' if page_check['pages'] != 1 else ''}. "
-                          f"Adjust the content and check again.")
+            pages = page_check["pages"]
+            issues.append((f"The page check found {pages} page{'s' if pages != 1 else ''}. Adjust the content and check again."
+                           if pages is not None else "Word could not verify the layout correction. Run the page check again."))
+        elif page_check["status"] == "layout":
+            issues.append("The résumé needs a verified page-break correction before exporting.")
         used = set()
         if isinstance(content, ResumeContent):
             used |= set(content.summary.fact_ids)

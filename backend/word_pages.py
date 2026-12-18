@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "Measure-WordDocument.ps1"
@@ -23,6 +23,10 @@ class Measurement(BaseModel):
     paragraph_pages: list[int]
     fill: float | None
     renderer: str
+    paragraph_end_pages: list[int] = Field(default_factory=list)
+    bottom_whitespace_pt: float | None = None
+    first_page_whitespace_pt: float | None = None
+    remaining_body_pt: float | None = None
 
 
 class Renderer(Protocol):
@@ -71,9 +75,19 @@ class WordRenderer:
             except (ValueError, IndexError) as error:
                 raise RendererUnavailable("Microsoft Word returned an unreadable page check.") from error
             usable = raw["page_height"] - raw["top_margin"] - raw["bottom_margin"]
-            fill = (raw["last_top"] - raw["top_margin"]) / usable if usable > 0 else None
-            pages = raw["paragraph_pages"]
-            return Measurement(pages=raw["pages"], paragraph_pages=pages if isinstance(pages, list) else [pages],
-                               fill=None if fill is None else round(max(0.0, min(1.0, fill)), 3), renderer=self.name)
+            def whitespace_at(key):
+                text_bottom = raw.get(key)
+                return (round(raw["page_height"] - text_bottom, 1) if text_bottom is not None
+                        and raw["top_margin"] <= text_bottom <= raw["page_height"] else None)
+
+            whitespace = whitespace_at("last_text_bottom")
+            remaining = whitespace - raw["bottom_margin"] if whitespace is not None else None
+            fill = 1 - remaining / usable if remaining is not None and usable > 0 else None
+            return Measurement(pages=raw["pages"], paragraph_pages=raw["paragraph_pages"],
+                               paragraph_end_pages=raw.get("paragraph_end_pages", []),
+                               fill=None if fill is None else round(max(0.0, min(1.0, fill)), 3), renderer=self.name,
+                               bottom_whitespace_pt=whitespace,
+                               first_page_whitespace_pt=whitespace_at("first_text_bottom"),
+                               remaining_body_pt=round(remaining, 1) if remaining is not None else None)
         finally:
             shutil.rmtree(folder, ignore_errors=True)

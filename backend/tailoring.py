@@ -15,11 +15,11 @@ from pydantic import BaseModel, Field
 from .budget import CENTRAL
 from .evaluation import evaluation_text
 from .evidence import TOPICS, find_topics, mentions, normalize
-from .inventory import Fact, usable
+from .inventory import Fact, usable, withheld
 from .profile import ProfileItem
 from .store import Job
 from .word_pages import Measurement, Renderer, RendererUnavailable
-from .word_template import (SEPARATOR, SKILLS_LABEL, Block, ResumePlan, TemplateStructure, apply_spacing,
+from .word_template import (SEPARATOR, SKILLS_LABEL, Block, ResumePlan, TemplateStructure, apply_spacing, keep_blocks,
                             render_letter, render_resume, visible_text)
 
 
@@ -52,6 +52,7 @@ class ResumeContent(BaseModel):
     items: list[str]                       # Included profile item IDs, in document order.
     notes: list[str] = Field(default_factory=list)
     balanced_pages: list[int] = Field(default_factory=list)
+    protect_breaks: bool = False
 
 
 class CoverContent(BaseModel):
@@ -161,37 +162,46 @@ def group_bullet_count(structure: TemplateStructure, index: int | None, kind: st
     return count or DEFAULT_BULLETS[kind]
 
 
-def groups_for(items: list[ProfileItem]) -> list[tuple[ProfileItem, list[ProfileItem]]]:
-    """Positions with their following engagements, in profile order."""
-    result = []
-    for item in ordered_items(items):
+def groups_for(items: list[ProfileItem], template_id: str | None = None) -> list[tuple[ProfileItem, list[ProfileItem]]]:
+    """Keep client engagements with their template employer even if profile imports changed sort order."""
+    live = [item for item in ordered_items(items) if item.kind in {"position", "engagement"}]
+    template_parents = {}
+    if template_id:
+        placed = [(index, item) for item in live if (index := template_index(item, template_id)) is not None]
+        parent = None
+        for _, item in sorted(placed, key=lambda entry: entry[0]):
+            if item.kind == "position":
+                parent = item.id
+            elif parent is not None:
+                template_parents[item.id] = parent
+    positions = {item.id: (item, []) for item in live if item.kind == "position"}
+    parent = None
+    for item in live:
         if item.kind == "position":
-            result.append((item, []))
-        elif item.kind == "engagement" and result:
-            result[-1][1].append(item)
-    return result
+            parent = item.id
+        elif (owner := template_parents.get(item.id, parent)) in positions:
+            positions[owner][1].append(item)
+    if template_id:
+        for _, engagements in positions.values():
+            engagements.sort(key=lambda item: (template_index(item, template_id) is None,
+                                               template_index(item, template_id) or item.sort))
+    return list(positions.values())
 
 
 def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structure: TemplateStructure,
                  template_id: str) -> ResumeContent:
     required, preferred = job_keywords(job, facts)
     lexical = lexical_scores(job, facts)
-    usable = [fact for fact in facts if fact.status != "rejected"]
     by_section: dict[str, list[Fact]] = {}
-    for fact in usable:
+    for fact in facts:
+        if fact.status == "rejected" or withheld(fact):
+            continue
         by_section.setdefault(fact.source.project_id or "", []).append(fact)
 
     def ranked(sections: list[str]) -> list[Fact]:
         pool = [fact for section in sections for fact in by_section.get(section, [])]
-        ordered = sorted(pool, key=lambda fact: (-relevance(fact, required, preferred) - lexical.get(fact.source.id, 0),
-                                                 fact.source.id))
-        # Skip near-copies of evidence already chosen anywhere in the résumé (80% or more of the words shared).
-        kept = []
-        for fact in ordered:
-            found = words(fact.source.text)
-            if all(overlap(found, other) < 0.8 for other in chosen_words):
-                kept.append(fact)
-        return kept
+        return sorted(pool, key=lambda fact: (-relevance(fact, required, preferred) - lexical.get(fact.source.id, 0),
+                                              fact.source.id))
 
     chosen_words: list[set[str]] = []
 
@@ -218,7 +228,7 @@ def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structur
     # Posting-relevant approved skills first, then the rest in profile order. Nothing new is added.
     skills = sorted(skill_items, key=lambda item: (not matches(item), item.sort))
     included, groups = [], []
-    for position, engagements in groups_for(items):
+    for position, engagements in groups_for(items, template_id):
         if not position.value.include:
             continue
         included.append(position.id)
@@ -547,19 +557,24 @@ def render(content: ResumeContent, items, structure, template_id, data: bytes):
     output = rendered.data
     if content.balanced_pages and len(content.balanced_pages) == len(rendered.roles):
         output = apply_spacing(output, rendered.roles, content.balanced_pages)
+    if content.protect_breaks:
+        output = keep_blocks(output, rendered.roles)
     return output, rendered, allowed, links
 
 
 # Fitting ---------------------------------------------------------------------------------------------
 
 class PageCheck(BaseModel):
-    status: Literal["verified", "overflow", "underflow", "unverified"]
+    status: Literal["verified", "overflow", "underflow", "layout", "unverified"]
     pages: int | None = None
     target: int = 2
     renderer: str = ""
     checked_at: str
     notes: list[str] = Field(default_factory=list)
     fill: float | None = None
+    bottom_whitespace_pt: float | None = None
+    first_page_whitespace_pt: float | None = None
+    remaining_body_pt: float | None = None
 
 
 def checked_at() -> str:
@@ -567,8 +582,8 @@ def checked_at() -> str:
 
 
 TITLE_ROLES = {"heading", "position", "engagement", "project"}
-MAX_EXTRA_BULLETS = 2
-MAX_EXTRA_ATTEMPTS = 4
+TARGET_BOTTOM_PT = 54
+MAX_LAYOUT_TRIALS = 20
 
 
 def stranded_titles(roles: list[str], pages: list[int]) -> int | None:
@@ -591,62 +606,148 @@ def overlap(first: set[str], second: set[str]) -> float:
     return len(first & second) / max(1, min(len(first), len(second)))
 
 
+def split_bullets(roles: list[str], measured: Measurement) -> bool:
+    return any(role == "bullet" and first != last for role, first, last in
+               zip(roles, measured.paragraph_pages, measured.paragraph_end_pages))
+
+
+def clean_layout(roles: list[str], measured: Measurement) -> bool:
+    return stranded_titles(roles, measured.paragraph_pages) == 0 and not split_bullets(roles, measured)
+
+
+def append_positions(content: ResumeContent, items, roles: list[str]) -> dict[str, int]:
+    included = [items[item_id] for item_id in content.items if item_id in items
+                and items[item_id].kind in {"position", "engagement", "project"}]
+    indices = [index for index, role in enumerate(roles) if role in {"position", "engagement", "project"}]
+    if len(indices) != len(included) or any(roles[index] != item.kind for index, item in zip(indices, included)):
+        return {}
+    positions = {}
+    for index, item in zip(indices, included):
+        after = index + 1
+        while after < len(roles) and roles[after] == "bullet":
+            after += 1
+        positions[item.id] = after
+    return positions
+
+
+def shorter_equivalent(text: str) -> str:
+    # These substitutions preserve actions, attribution, qualifiers, technical terms and numbers.
+    for phrase, replacement in ((r"\bin order to\b", "to"), (r"\bas well as\b", "and"),
+                                (r"\ba total of\s+(?=\d)", ""), (r"\bon a daily basis\b", "daily"),
+                                (r"\bwith the use of\b", "using")):
+        text = re.sub(phrase, replacement, text, flags=re.IGNORECASE)
+    return clean(text)
+
+
+def compact_claim(text: str) -> str:
+    """Keep a complete sourced action when its trailing explanatory clause can be omitted safely."""
+    claim, marker, context = text.partition(", supporting ")
+    if (marker and len(claim.split()) >= 8 and not NUMBER.search(context)
+            and not re.search(r"\b(?:only|not|without|partial(?:ly)?|prototype|pilot|test(?:ing)?|sandbox|"
+                              r"limited|during|under|approved|conditional)\b", context, re.IGNORECASE)):
+        return claim.rstrip(".") + "."
+    return text
+
+
+def space_improved(before: Measurement, after: Measurement) -> bool:
+    if before.pages < after.pages:
+        return True
+    if before.bottom_whitespace_pt is not None and after.bottom_whitespace_pt is not None:
+        if after.bottom_whitespace_pt < before.bottom_whitespace_pt:
+            return True
+        return (before.first_page_whitespace_pt is not None and after.first_page_whitespace_pt is not None
+                and after.first_page_whitespace_pt < before.first_page_whitespace_pt
+                and (after.bottom_whitespace_pt == before.bottom_whitespace_pt or
+                     (after.bottom_whitespace_pt <= TARGET_BOTTOM_PT and
+                      after.first_page_whitespace_pt + after.bottom_whitespace_pt <
+                      before.first_page_whitespace_pt + before.bottom_whitespace_pt)))
+    return before.fill is not None and after.fill is not None and after.fill > before.fill
+
+
 def use_space(content: ResumeContent, items, facts: dict[str, Fact], score: dict[str, float], structure, template_id,
               data: bytes, renderer: Renderer, measured: Measurement, rendered, notes: list[str]):
-    """With two verified pages, add up to two more relevant, distinct inventory bullets while Word still counts two.
-
-    Keeps an addition only if the page count stays at two and it strands no heading or role title at a page break.
-    Fonts, margins and spacing are never changed. Leaves white space when nothing strong enough remains.
-    """
+    """Spend a bounded number of layout checks on relevant additions, preferring room on page two."""
     shown = [line for group in content.groups for line in group.bullets]
     used = {fact_id for line in shown for fact_id in line.fact_ids}
     shown_scores = [score.get(line.fact_ids[0], 0) for line in shown if line.fact_ids]
     floor = 0.5 * sum(shown_scores) / len(shown_scores) if shown_scores else 0
-    breaks = stranded_titles(rendered.roles, measured.paragraph_pages)
-    tried: set[str] = set()
-    full: set[str] = set()          # Groups where one more bullet would spill or strand a title.
-    added = attempts = 0
-    while added < MAX_EXTRA_BULLETS and attempts < MAX_EXTRA_ATTEMPTS:
+    tried: set[tuple[str, str]] = set()
+    attempts = 0
+    while attempts < MAX_LAYOUT_TRIALS:
+        last_filled = (measured.pages == 2 and measured.bottom_whitespace_pt is not None
+                       and measured.bottom_whitespace_pt <= TARGET_BOTTOM_PT)
+        first_filled = (measured.first_page_whitespace_pt is not None
+                        and measured.first_page_whitespace_pt <= TARGET_BOTTOM_PT)
+        if last_filled and (measured.first_page_whitespace_pt is None
+                            or first_filled):
+            break
         texts = [words(line.text) for group in content.groups for line in group.bullets]
+        positions = append_positions(content, items, rendered.roles)
+        if len(rendered.roles) != len(measured.paragraph_pages):
+            break
         options = []
         for group in content.groups:
-            if group.item_id in full:
+            index = positions.get(group.item_id)
+            if index is None:
+                continue
+            on_second = measured.paragraph_pages[index - 1] == 2
+            if (on_second and last_filled) or (not on_second and first_filled):
                 continue
             for fact_id in group.candidates:
-                if fact_id not in facts or fact_id in used or fact_id in tried:
+                if (fact_id not in facts or not usable(facts[fact_id]) or fact_id in used
+                        or (group.item_id, fact_id) in tried):
                     continue
                 relevant = score.get(fact_id, 0) > 0 and score.get(fact_id, 0) >= floor
-                distinct = all(overlap(words(facts[fact_id].source.text), text) < 0.5 for text in texts)
+                exact = clean(facts[fact_id].source.text)
+                distinct = all(overlap(words(exact), text) < 0.8 for text in texts)
                 if relevant and distinct:
-                    options.append((score[fact_id], fact_id, group))
-                    break                     # Candidates are in rank order; the first viable one represents the group.
+                    options.append((on_second, score[fact_id], -len(exact), fact_id, group.item_id, index, exact))
         if not options:
             break
-        _, fact_id, group = max(options, key=lambda option: (option[0], option[1]))
-        tried.add(fact_id)
-        attempts += 1
-        line = Line(text=clean(facts[fact_id].source.text), fact_ids=[fact_id], origin="inventory",
-                    rationale="Added to use remaining space on the page")
-        trial = content.model_copy(deep=True)
-        target = next(entry for entry in trial.groups if entry.item_id == group.item_id)
-        target.bullets.append(line)
-        target.candidates = [entry for entry in target.candidates if entry != fact_id]
-        output, trial_rendered, _, _ = render(trial, items, structure, template_id, data)
-        result = renderer.measure(output)
-        trial_breaks = stranded_titles(trial_rendered.roles, result.paragraph_pages)
-        clean_break = trial_breaks is None or breaks is None or trial_breaks <= breaks
-        if result.pages == 2 and clean_break:
-            content, measured, rendered, breaks = trial, result, trial_rendered, trial_breaks
-            used.add(fact_id)
-            added += 1
-            notes.append(f"Added “{line.text[:70]}” to use remaining space on the page.")
-        elif result.pages > 2:
-            full.add(group.item_id)     # This section's page is full; another section may still have room.
-            notes.append(f"“{line.text[:60]}” would push the résumé onto a third page, so it was not added.")
+        _, _, _, fact_id, group_id, index, exact = max(options)
+        tried.add((group_id, fact_id))
+        problem = "would leave the same amount of room on the last page"
+        shorter = shorter_equivalent(exact)
+        for wording in dict.fromkeys((exact, shorter, compact_claim(shorter))):
+            if not wording or len(wording) > 1200 or attempts >= MAX_LAYOUT_TRIALS:
+                continue
+            trial = content.model_copy(deep=True)
+            target = next(entry for entry in trial.groups if entry.item_id == group_id)
+            target.bullets.append(Line(text=wording, fact_ids=[fact_id], origin="inventory",
+                                       rationale="Added to use remaining space on the page"))
+            target.candidates.remove(fact_id)
+            if trial.balanced_pages:
+                trial.balanced_pages.insert(index, measured.paragraph_pages[index - 1])
+            try:
+                output, trial_rendered, _, _ = render(trial, items, structure, template_id, data)
+                attempts += 1
+                result = renderer.measure(output)
+                if trial.balanced_pages and result.pages == 2 and trial.balanced_pages != result.paragraph_pages:
+                    if attempts >= MAX_LAYOUT_TRIALS:
+                        break
+                    trial.balanced_pages = result.paragraph_pages
+                    attempts += 1
+                    output, trial_rendered, _, _ = render(trial, items, structure, template_id, data)
+                    result = renderer.measure(output)
+            except RendererUnavailable:
+                notes.append("Word stopped responding during optimization. Kept the last measured version.")
+                return content, measured, rendered
+            if result.pages > 2:
+                problem = "would push the résumé onto a third page"
+            elif not clean_layout(trial_rendered.roles, result):
+                problem = "would leave a section title alone at a page break or split a bullet"
+            elif trial.balanced_pages and trial.balanced_pages != result.paragraph_pages:
+                problem = "would move the approved page-two spacing across the page break"
+            elif space_improved(measured, result):
+                content, measured, rendered = trial, result, trial_rendered
+                used.add(fact_id)
+                notes.append(f"Added {fact_id} to use remaining space on the page"
+                             + (" with concise, source-supported wording." if wording != exact else "."))
+                break
         else:
-            full.add(group.item_id)
-            notes.append(f"Did not add “{line.text[:60]}” because it would leave a section title alone at the "
-                         f"bottom of a page.")
+            notes.append(f"Did not add {fact_id} because it {problem}.")
+    if attempts >= MAX_LAYOUT_TRIALS:
+        notes.append("Reached the Word layout-check limit and kept the best fitting version.")
     return content, measured, rendered
 
 
@@ -657,17 +758,22 @@ def fit_resume(content: ResumeContent, items, facts: dict[str, Fact], job: Job, 
         return content, PageCheck(status="unverified", checked_at=checked_at(), notes=[
             "Microsoft Word is unavailable, so Nova could not verify the page count. Open the downloaded file in "
             "Word to confirm it is exactly two pages."])
-    required, preferred = job_keywords(job, list(facts.values()))
     content = content.model_copy(deep=True)
     content.balanced_pages = []
-    notes, added = [], set()
-    lexical = lexical_scores(job, list(facts.values()))
-    score = {fact_id: relevance(fact, required, preferred) + lexical.get(fact_id, 0) for fact_id, fact in facts.items()}
+    notes = []
+    score = fact_scores(job, list(facts.values()))
     kinds = {item_id: items[item_id].kind for item_id in items}
+    last_measurement = None
     try:
         for _ in range(24):
             output, rendered, _, _ = render(content, items, structure, template_id, data)
             measured = renderer.measure(output)
+            last_measurement = measured
+            if (measured.pages == 2 and measured.paragraph_end_pages and not content.protect_breaks
+                    and not clean_layout(rendered.roles, measured)):
+                content.protect_breaks = True
+                notes.append("Kept headings with the following content and prevented split bullets.")
+                continue
             if measured.pages > 2:
                 # The owner's own lines are removed last.
                 removable = [(score.get(line.fact_ids[0] if line.fact_ids else "", 0) + (100 if line.origin == "owner" else 0),
@@ -684,53 +790,42 @@ def fit_resume(content: ResumeContent, items, facts: dict[str, Fact], job: Job, 
                 group.candidates = [*line.fact_ids[:1], *group.candidates]
                 notes.append(f"Removed “{line.text[:70]}” to fit two pages.")
                 continue
-            if measured.pages < 2:
-                options = [(score.get(fact_id, 0), group, fact_id) for group in content.groups
-                           for fact_id in group.candidates[:1] if fact_id in facts and fact_id not in added]
-                if not options:
-                    notes.append("Every relevant included fact is already on the page and the résumé fits on one page.")
-                    return content, PageCheck(status="underflow", pages=measured.pages, renderer=renderer.name,
-                                              checked_at=checked_at(), notes=notes, fill=measured.fill)
-                _, group, fact_id = max(options, key=lambda entry: entry[0])
-                fact = facts[fact_id]
-                group.candidates.remove(fact_id)
-                group.bullets.append(Line(text=clean(fact.source.text), fact_ids=[fact_id], origin="inventory",
-                                          rationale="Added to fill the second page"))
-                added.add(fact_id)
-                trial, trial_rendered, _, _ = render(content, items, structure, template_id, data)
-                if renderer.measure(trial).pages > 2:
-                    group.bullets.pop()
-                    group.candidates.insert(0, fact_id)
-                    notes.append("Adding more evidence would spill onto a third page.")
-                    measured = renderer.measure(render(content, items, structure, template_id, data)[0])
-                    if measured.pages < 2:
-                        return content, PageCheck(status="underflow", pages=measured.pages, renderer=renderer.name,
-                                                  checked_at=checked_at(), notes=notes, fill=measured.fill)
-                    break
-                notes.append(f"Added “{fact.source.text[:70]}” to fill the second page.")
-                continue
             break
         else:
             return content, PageCheck(status="overflow", pages=None, renderer=renderer.name, checked_at=checked_at(),
                                       notes=[*notes, "Nova stopped adjusting after several attempts."])
-        output, rendered, _, _ = render(content, items, structure, template_id, data)
-        measured = renderer.measure(output)
-        if measured.pages == 2:
-            content, measured, rendered = use_space(content, items, facts, score, structure, template_id, data,
-                                                     renderer, measured, rendered, notes)
-        if measured.pages == 2 and measured.fill is not None and measured.fill < 0.6 \
-                and len(measured.paragraph_pages) == len(rendered.roles):
+        sparse = (measured.bottom_whitespace_pt > TARGET_BOTTOM_PT if measured.bottom_whitespace_pt is not None
+                  else measured.fill is not None and measured.fill < 0.6)
+        if measured.pages == 2 and sparse and clean_layout(rendered.roles, measured):
             trial = content.model_copy(update={"balanced_pages": measured.paragraph_pages})
-            balanced = renderer.measure(render(trial, items, structure, template_id, data)[0])
-            if balanced.pages == 2:
+            try:
+                balanced = renderer.measure(render(trial, items, structure, template_id, data)[0])
+            except RendererUnavailable:
+                balanced = None
+            if (balanced is not None and balanced.pages == 2 and clean_layout(rendered.roles, balanced)
+                    and trial.balanced_pages == balanced.paragraph_pages
+                    and (space_improved(measured, balanced) or measured.fill == balanced.fill)):
                 content, measured = trial, balanced
                 notes.append("Applied the approved page-two spacing to reduce empty space.")
             else:
-                notes.append("The page-two spacing pass would spill onto a third page, so it was not applied.")
+                notes.append("Retained the template spacing because the approved spacing pass did not improve the measured layout.")
+        content, measured, rendered = use_space(content, items, facts, score, structure, template_id, data,
+                                                 renderer, measured, rendered, notes)
         status = "verified" if measured.pages == 2 else ("overflow" if measured.pages > 2 else "underflow")
+        if status == "verified" and measured.paragraph_end_pages and not clean_layout(rendered.roles, measured):
+            status = "layout"
+            notes.append("Word found a stranded title or a bullet split across pages. Edit the content before exporting.")
+        if status == "underflow":
+            notes.append("The résumé is still one page. Nova found no additional relevant evidence that would produce two clean pages.")
         return content, PageCheck(status=status, pages=measured.pages, renderer=renderer.name, checked_at=checked_at(),
-                                  notes=notes, fill=measured.fill)
+                                  notes=notes, fill=measured.fill, bottom_whitespace_pt=measured.bottom_whitespace_pt,
+                                  first_page_whitespace_pt=measured.first_page_whitespace_pt,
+                                  remaining_body_pt=measured.remaining_body_pt)
     except RendererUnavailable as error:
+        if last_measurement is not None:
+            status = "overflow" if last_measurement.pages > 2 else "layout"
+            return content, PageCheck(status=status, renderer=renderer.name, checked_at=checked_at(),
+                                      notes=[*notes, "Word could not verify the correction. Run the page check again."])
         return content, PageCheck(status="unverified", checked_at=checked_at(), notes=[
             f"{error} Open the downloaded file in Word to confirm the page count."])
 
