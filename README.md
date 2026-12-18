@@ -1,8 +1,8 @@
-# Nova · Phase 2
+# Nova · Phase 3
 
 Nova is a local Windows dashboard for reviewing career opportunities. The offline demo starts with synthetic jobs, including eligible roles, excluded roles and postings that need more evidence. It runs in your browser and stores decisions on your computer.
 
-If you already ran Phase 1 on this computer, stop that PowerShell session before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of the original first. Your Phase 1 jobs and decisions carry over.
+If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of it first. Your jobs, decisions, inventory and evaluations carry over. Run Setup once after updating, because Phase 3 adds the python-docx package.
 
 ## Launch on Windows
 
@@ -45,7 +45,7 @@ URL analysis needs internet access. Nova tries the public job APIs for Greenhous
 
 The default analysis path makes no OpenAI requests. An optional extraction fallback can recover some explicit requirements from public posting text. It sends only bounded public posting excerpts and uses Nova’s shared budget guard. To opt in, install `requirements-extraction.txt` in Nova’s virtual environment, supply `OPENAI_API_KEY` in the local launch environment, and set `NOVA_ENABLE_OPENAI_EXTRACTION=1` before starting Nova. Review the pinned model’s current rates before opting in. Private inventory and scoring stay local. The paid fallback has mock test coverage.
 
-**Run now**, discovery preferences, and the **Ask Nova** preview show where future features fit. Live discovery, chat, tracking and Word export belong to later phases.
+**Run now**, discovery preferences, and the **Ask Nova** preview show where future features fit. Live discovery, chat and tracking belong to later phases.
 
 ### Personal inventory format
 
@@ -55,9 +55,50 @@ JSON facts need an `id`, `text` and `source_evidence`. Optional fields include `
 
 Nova automatically matches existing manually entered postings after import, then matches new or updated postings as you save them. Unreviewed entries can inform provisional matches and rejected entries are skipped. Approvals are optional for matching. Sample facts support sample jobs and personal facts support manually entered jobs.
 
+## Generate a résumé or cover letter (Phase 3)
+
+Nova writes a tailored version of your own Word résumé from your master inventory. It never changes your original file and never invents experience.
+
+1. Find or add a job and look at its compatibility score.
+2. Click **Save job**, then **Generate résumé** (or **Generate cover letter**).
+3. Nova drafts the document, checks every line against your inventory, highlights the posting's keywords your experience supports, fits it to exactly two pages in Microsoft Word (one page for a cover letter), and saves it with the job. This usually takes under a minute.
+4. Review the preview and click **Download DOCX**. The file is a normal, editable Word document.
+
+Cover letters are full letters: an opening tied to the role, your most relevant examples in connected paragraphs, a closing and your name. If a document ever can't be saved as a Word file, the screen shows the reason and a **Try again** button, and the Documents list shows **Finish and download** for anything not yet saved.
+
+On the preview, **Edit** lets you change any wording. Nova rechecks it and updates the Word file when you save. **Regenerate** starts again from your inventory. **Evidence and checks** shows where each line came from, the keyword report and the page check.
+
+**First time only.** The first Generate click shows a short setup:
+- Choose your Word résumé template.
+- Glance at the profile Nova already found (name, contact, roles, skills, credentials).
+- Leave **Use my master inventory as a trusted source** ticked.
+- Click **Confirm and generate**.
+
+You don't approve facts or bullets one by one. Nova only asks again if it finds a genuinely new profile detail, essential information is missing, or an edited line makes a claim your inventory doesn't support. Rejected and withheld inventory entries are never used. Your previous Word file stays downloadable while you sort out a question.
+
+**Settings → Résumés and cover letters** holds:
+- the OpenAI switch
+- the inventory trust switch
+- **Edit résumé profile**, to change any detail at any time
+- **Manage template**
+
+**Optional OpenAI tailoring.** By default all drafting runs on your computer. To let OpenAI choose the strongest accomplishments, tighten their wording and write your cover letters:
+1. Install `requirements-extraction.txt` into Nova's virtual environment.
+2. Set `OPENAI_API_KEY` in the PowerShell window before starting Nova.
+3. Tick **Use OpenAI to tailor wording** in Settings.
+
+How it behaves:
+- Nova sends only the job posting and the inventory entries being considered, never your name, contact details or whole résumé.
+- Each request counts toward the shared $1 per day and $30 per month limits.
+- Any line that adds a number, technology or claim your inventory doesn't support is discarded.
+- If OpenAI is unavailable or the budget is used up, Nova drafts locally and says so.
+- Review the pinned model's current price before opting in.
+
+Templates and generated files are stored in `%LOCALAPPDATA%\Nova\phase1-demo-documents` and are included in every backup.
+
 ## Back up and restore
 
-Nova keeps backups on this computer in a `backups` folder beside its database (`%LOCALAPPDATA%\Nova\backups` by default). Each backup is a new folder named with the date and time, so a backup never replaces an earlier one. Nova checks every backup when it makes it: file checksums, database integrity, schema version and record counts. Nova also makes a backup automatically before it upgrades your database. These copies are on the same disk, so also copy the `backups` folder to a USB drive or cloud folder from time to time.
+Nova keeps backups on this computer in a `backups` folder beside its database (`%LOCALAPPDATA%\Nova\backups` by default). Each backup includes the database plus your stored templates and exported documents. Each backup is a new folder named with the date and time, so a backup never replaces an earlier one. Nova checks every backup when it makes it: file checksums, database integrity, schema version and record counts. Nova also makes a backup automatically before it upgrades your database. These copies are on the same disk, so also copy the `backups` folder to a USB drive or cloud folder from time to time.
 
 **Make a backup.** Open **Settings → Backups** and click **Back up now**, or run this in PowerShell from the project folder:
 
@@ -93,7 +134,7 @@ If port 8765 is occupied, pass `-Port 8766` to both scripts and open `http://127
 
 By default your data is in `%LOCALAPPDATA%\Nova\phase1-demo.sqlite3`, outside the project folder. To use a separate test database, set `NOVA_DB_PATH` for the PowerShell session before launching. Use synthetic records until backup and restore have been tested for your installation.
 
-From the project folder, run the backend, frontend and browser checks with the following commands. The browser suite uses an installed Microsoft Edge and an isolated database.
+From the project folder, run the backend, frontend and browser checks with the following commands. The browser suite uses an installed Microsoft Edge and an isolated database, and turns Word page checks off so its results don't depend on Word.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Setup-Nova.ps1 -WithTests

@@ -97,7 +97,9 @@ class Matching:
         payload = [VERSIONS, self.adapter.identifier, job.synthetic,
                    job.model_dump(mode="json", include=material_fields),
                    "\n".join(normalize(line) for line in job.description.splitlines()),
-                   [(fact.source.id, fact.version) for fact in facts]]
+                   # Trusted facts add a marker, so trusting the inventory refreshes scores; untrusted keys are unchanged.
+                   [(fact.source.id, fact.version, "trusted") if fact.trusted else (fact.source.id, fact.version)
+                    for fact in facts]]
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
     def current(self, job_id: str) -> Evaluation | None:

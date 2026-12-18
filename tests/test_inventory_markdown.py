@@ -41,7 +41,7 @@ def test_markdown_bulk_import_keeps_scope_and_skips_withheld_claims(tmp_path):
             "salary_min": 12_500_000,
         }).json()
         response = client.post("/api/inventory/import", json={"markdown": SAMPLE})
-        assert response.json() == {"added": 3, "evaluated": 1}
+        assert response.json() == {"added": 3, "evaluated": 1, "profile_suggestions": 0}
         items = {entry["source"]["id"]: entry for entry in client.get("/api/inventory").json()}
         source = items["TEST-001"]["source"]
         assert source["project_id"] == "Fixture project · Python services"
@@ -54,7 +54,7 @@ def test_markdown_bulk_import_keeps_scope_and_skips_withheld_claims(tmp_path):
         result = client.get(f"/api/jobs/{job['id']}/evaluation").json()
         assert result["provisional"] is True
         assert set(result["facts"]) == {"TEST-001"}
-        assert client.post("/api/inventory/import", json={"markdown": SAMPLE}).json() == {"added": 0, "evaluated": 1}
+        assert client.post("/api/inventory/import", json={"markdown": SAMPLE}).json() == {"added": 0, "evaluated": 1, "profile_suggestions": 0}
 
 
 def test_markdown_import_rejects_unrecognized_files(tmp_path):

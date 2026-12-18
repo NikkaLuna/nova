@@ -18,7 +18,8 @@ export default defineConfig({
     command: "powershell.exe -NoProfile -ExecutionPolicy Bypass -File Start-Nova.ps1 -NoBrowser -Port 8876",
     cwd: root,
     url: "http://127.0.0.1:8876/api/health",
-    env: { NOVA_DB_PATH: database },
+    // Word is turned off so the suite is deterministic; it then covers the manual page confirmation path.
+    env: { NOVA_DB_PATH: database, NOVA_WORD_CHECK: "0" },
     reuseExistingServer: false,
     stderr: "pipe",
   },

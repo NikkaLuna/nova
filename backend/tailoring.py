@@ -1,0 +1,777 @@
+"""Evidence-based résumé and cover letter drafting, validation and two-page fitting.
+
+Selection and scoring are deterministic Python. Bullets start as the exact text of inventory facts.
+Any rewritten line (owner edit or opt-in OpenAI proposal) must cite facts and may not introduce numbers
+or technologies that those facts and the approved profile do not contain (AI_REQUIREMENTS.md).
+"""
+import math
+import re
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+from .budget import CENTRAL
+from .evaluation import evaluation_text
+from .evidence import TOPICS, find_topics, mentions, normalize
+from .inventory import Fact, usable
+from .profile import ProfileItem
+from .store import Job
+from .word_pages import Measurement, Renderer, RendererUnavailable
+from .word_template import (SEPARATOR, SKILLS_LABEL, Block, ResumePlan, TemplateStructure, apply_spacing,
+                            render_letter, render_resume, visible_text)
+
+
+NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+MARKDOWN = re.compile(r"\*\*|__|`")
+MIN_BULLETS = {"engagement": 2, "position": 2, "project": 1}
+DEFAULT_BULLETS = {"engagement": 4, "position": 3, "project": 2}
+
+
+class Line(BaseModel):
+    id: str = Field(default_factory=lambda: uuid4().hex[:10])
+    text: str = Field(min_length=1, max_length=1200)
+    fact_ids: list[str] = Field(default_factory=list, max_length=20)
+    lead_in: str = Field(default="", max_length=120)
+    rationale: str = Field(default="", max_length=600)
+    origin: Literal["template", "inventory", "local", "openai", "owner"] = "inventory"
+
+
+class Group(BaseModel):
+    item_id: str
+    bullets: list[Line]
+    candidates: list[str] = Field(default_factory=list)
+
+
+class ResumeContent(BaseModel):
+    kind: Literal["resume"] = "resume"
+    summary: Line
+    skills: list[str]
+    groups: list[Group]
+    items: list[str]                       # Included profile item IDs, in document order.
+    notes: list[str] = Field(default_factory=list)
+    balanced_pages: list[int] = Field(default_factory=list)
+
+
+class CoverContent(BaseModel):
+    kind: Literal["cover_letter"] = "cover_letter"
+    greeting: str = "Dear Hiring Team,"
+    paragraphs: list[Line]
+    closing: str = "Sincerely,"
+    notes: list[str] = Field(default_factory=list)
+
+
+Content = ResumeContent | CoverContent
+
+
+def clean(text: str) -> str:
+    return normalize(MARKDOWN.sub("", text))
+
+
+def numbers(text: str) -> set[str]:
+    return {match.replace(",", "") for match in NUMBER.findall(text)}
+
+
+def job_keywords(job: Job, facts: list[Fact]) -> tuple[set[str], set[str]]:
+    text = evaluation_text(job)
+    skills = {skill.lower() for fact in facts for skill in fact.source.skills}
+    found = set(find_topics(text, skills))
+    required = found | {skill.lower() for skill in job.details.required_skills}
+    preferred = {skill.lower() for skill in job.details.preferred_skills}
+    return required, preferred
+
+
+def fact_terms(fact: Fact) -> set[str]:
+    return set(find_topics(fact.source.text, {skill.lower() for skill in fact.source.skills})) | {
+        skill.lower() for skill in fact.source.skills}
+
+
+def relevance(fact: Fact, required: set[str], preferred: set[str]) -> float:
+    terms = fact_terms(fact)
+    return 3 * len(terms & required) + len(terms & preferred) + (0.5 if usable(fact) else 0) \
+        + (0.25 if numbers(fact.source.text) else 0)
+
+
+WORD = re.compile(r"[a-z][a-z0-9+#]*")
+STOPWORDS = set("""a an and are as at be been by for from has have in into is it its of on or our that the their this to
+we with you your will can who what which while within across over per via using use used including include such
+experience experiences team teams work working role roles ability strong years year plus new more most other
+engineer engineering senior junior level ii iii""".split())
+AI_WORDS = {"llm", "llms", "genai", "openai", "gpt", "rag", "langchain", "agentic", "agents", "agent", "prompt",
+            "prompts", "inference", "embeddings", "ml", "nlp"}
+
+
+def word_list(text: str) -> list[str]:
+    found = [word for word in WORD.findall(text.lower()) if word not in STOPWORDS and (len(word) > 2 or word in {"ai", "ml"})]
+    return found + ["ai" for word in found if word in AI_WORDS]
+
+
+def words(text: str) -> set[str]:
+    return set(word_list(text))
+
+
+LEXICAL_SCALE = 6
+
+
+def lexical_scores(job: Job, facts: list[Fact]) -> dict[str, float]:
+    """Overlap between each fact and the words the posting stresses, scaled to 0–6.
+
+    Complements the fixed technology vocabulary, so wording such as "LLM" or "AI automation" still counts. A posting
+    word counts only if the posting repeats it or it is in the title (boilerplate mentioned once is ignored), and it
+    counts more the more often the posting uses it and the rarer it is across the inventory. Only ranks existing
+    facts; never adds anything.
+    """
+    if not facts:
+        return {}
+    frequency_in_posting: dict[str, int] = {}
+    for word in word_list(evaluation_text(job)):
+        frequency_in_posting[word] = frequency_in_posting.get(word, 0) + 1
+    title = words(job.title)
+    stressed = {word: math.log(1 + count) for word, count in frequency_in_posting.items() if count > 1 or word in title}
+    tokens = {fact.source.id: words(fact.source.text) for fact in facts}
+    spread: dict[str, int] = {}
+    for found in tokens.values():
+        for word in found:
+            spread[word] = spread.get(word, 0) + 1
+    raw = {fact_id: sum((math.log(len(facts) / spread[word]) + 0.5) * stressed[word] for word in found if word in stressed)
+           for fact_id, found in tokens.items()}
+    top = max(raw.values(), default=0) or 1
+    return {fact_id: round(LEXICAL_SCALE * value / top, 3) for fact_id, value in raw.items()}
+
+
+def ordered_items(items: list[ProfileItem]) -> list[ProfileItem]:
+    return [item for item in sorted(items, key=lambda entry: entry.sort) if item.status != "rejected"]
+
+
+def template_index(item: ProfileItem, template_id: str) -> int | None:
+    return next((source["index"] for source in item.sources
+                 if source.get("source") == "template" and source.get("template") == template_id), None)
+
+
+def group_bullet_count(structure: TemplateStructure, index: int | None, kind: str) -> int:
+    if index is None:
+        return DEFAULT_BULLETS[kind]
+    count = 0
+    for slot in structure.slots[index + 1:]:
+        if slot.role == "bullet":
+            count += 1
+        elif slot.role not in {"spacer"}:
+            break
+    return count or DEFAULT_BULLETS[kind]
+
+
+def groups_for(items: list[ProfileItem]) -> list[tuple[ProfileItem, list[ProfileItem]]]:
+    """Positions with their following engagements, in profile order."""
+    result = []
+    for item in ordered_items(items):
+        if item.kind == "position":
+            result.append((item, []))
+        elif item.kind == "engagement" and result:
+            result[-1][1].append(item)
+    return result
+
+
+def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structure: TemplateStructure,
+                 template_id: str) -> ResumeContent:
+    required, preferred = job_keywords(job, facts)
+    lexical = lexical_scores(job, facts)
+    usable = [fact for fact in facts if fact.status != "rejected"]
+    by_section: dict[str, list[Fact]] = {}
+    for fact in usable:
+        by_section.setdefault(fact.source.project_id or "", []).append(fact)
+
+    def ranked(sections: list[str]) -> list[Fact]:
+        pool = [fact for section in sections for fact in by_section.get(section, [])]
+        ordered = sorted(pool, key=lambda fact: (-relevance(fact, required, preferred) - lexical.get(fact.source.id, 0),
+                                                 fact.source.id))
+        # Skip near-copies of evidence already chosen anywhere in the résumé (80% or more of the words shared).
+        kept = []
+        for fact in ordered:
+            found = words(fact.source.text)
+            if all(overlap(found, other) < 0.8 for other in chosen_words):
+                kept.append(fact)
+        return kept
+
+    chosen_words: list[set[str]] = []
+
+    def take(pool: list[Fact], count: int) -> tuple[list[Fact], list[str]]:
+        selected = []
+        for fact in pool:
+            found = words(fact.source.text)
+            if len(selected) < count and all(overlap(found, other) < 0.8 for other in chosen_words):
+                selected.append(fact)
+                chosen_words.append(found)
+        return selected, [fact.source.id for fact in pool if fact not in selected]
+
+    live = ordered_items(items)
+    summaries = [item for item in live if item.kind == "summary"]
+    summary = max(summaries, key=lambda item: (len(set(find_topics(item.value.text, set())) & required),
+                                               item.status == "approved", -item.sort), default=None)
+    skill_items = [item for item in live if item.kind == "skill"]
+    wanted = required | preferred
+
+    def matches(item: ProfileItem) -> bool:
+        text = item.value.text.lower()
+        return text in wanted or any(mentions(keyword, text) or mentions(text, keyword) for keyword in wanted)
+
+    # Posting-relevant approved skills first, then the rest in profile order. Nothing new is added.
+    skills = sorted(skill_items, key=lambda item: (not matches(item), item.sort))
+    included, groups = [], []
+    for position, engagements in groups_for(items):
+        if not position.value.include:
+            continue
+        included.append(position.id)
+        owners = [entry for entry in engagements if entry.value.include] or [position]
+        for owner in owners:
+            if owner is not position:
+                included.append(owner.id)
+            pool = ranked(owner.value.sections)
+            count = group_bullet_count(structure, template_index(owner, template_id), owner.kind)
+            selected, rest = take(pool, count)
+            groups.append(Group(item_id=owner.id, bullets=[
+                Line(text=clean(fact.source.text), fact_ids=[fact.source.id], origin="inventory",
+                     rationale=", ".join(sorted(fact_terms(fact) & (required | preferred))) or "Relevant inventory evidence")
+                for fact in selected], candidates=rest))
+    for item in live:
+        if item.kind == "project" and item.value.include:
+            included.append(item.id)
+            pool = ranked(item.value.sections)
+            count = group_bullet_count(structure, template_index(item, template_id), "project")
+            selected, rest = take(pool, count)
+            groups.append(Group(item_id=item.id, bullets=[
+                Line(text=clean(fact.source.text), fact_ids=[fact.source.id], origin="inventory",
+                     rationale="Portfolio evidence") for fact in selected], candidates=rest))
+    for item in live:
+        if item.kind in {"name", "contact", "certification", "education"} and (item.kind in {"name", "contact"}
+                                                                               or item.value.include):
+            included.append(item.id)
+    summary_line = Line(text=summary.value.text if summary else "Add and approve a summary in the résumé profile.",
+                        origin="template", rationale="Approved profile summary" if summary else "",
+                        fact_ids=[])
+    if summary:
+        included.append(summary.id)
+    return ResumeContent(summary=summary_line, skills=[item.value.text for item in skills], groups=groups,
+                         items=included)
+
+
+PAST_TENSE = {"built", "wrote", "led", "ran", "made", "drove", "grew", "cut", "set", "won", "taught", "sold", "held",
+              "kept", "brought", "took", "found", "began", "chose", "sent", "became", "did", "rebuilt", "oversaw",
+              "rewrote", "undertook", "shipped", "spun", "stood", "wrote", "drew", "upheld", "split"}
+
+
+def fact_scores(job: Job, facts: list[Fact]) -> dict[str, float]:
+    required, preferred = job_keywords(job, facts)
+    lexical = lexical_scores(job, facts)
+    return {fact.source.id: relevance(fact, required, preferred) + lexical.get(fact.source.id, 0) for fact in facts}
+
+
+def ranked_facts(job: Job, facts: list[Fact]) -> list[Fact]:
+    scores = fact_scores(job, facts)
+    return sorted((fact for fact in facts if fact.status != "rejected"),
+                  key=lambda fact: (-scores[fact.source.id], fact.source.id))
+
+
+def section_labels(items: list[ProfileItem]) -> dict[str, str]:
+    """Inventory section → the employer, client or project name the owner confirmed in the profile."""
+    return {section: label for section, (label, _) in section_roles(items).items()}
+
+
+def section_roles(items: list[ProfileItem]) -> dict[str, tuple[str, str]]:
+    """Inventory section → (display name, profile kind) for confirmed, included positions, engagements and projects."""
+    roles: dict[str, tuple[str, str]] = {}
+    for item in ordered_items(items):
+        if item.kind not in {"position", "engagement", "project"} or not item.value.include:
+            continue
+        label = (item.value.client if item.kind == "engagement" else item.value.employer if item.kind == "position"
+                 else item.value.title) or item.value.text.split("|")[0]
+        label = label.split("(")[0].strip(" -–·|&,")
+        for section in item.value.sections:
+            roles.setdefault(section, (label, item.kind))
+    return roles
+
+
+def first_person(text: str) -> str:
+    """Turn an accomplishment bullet into a sentence: "Built X." → "I built X." Other wording stays as written."""
+    sentence = clean(text).rstrip()
+    if not sentence.endswith((".", "!", "?")):
+        sentence += "."
+    first, _, rest = sentence.partition(" ")
+    word = first.lower()
+    past = lambda value: value in PAST_TENSE or value.endswith("ed")
+    if rest and first[1:].islower() and past(word):
+        return f"I {word} {rest}"
+    second = rest.split(" ", 1)[0].lower()
+    if rest and first[1:].islower() and word.endswith("ly") and past(second):   # "Independently built …"
+        return f"I {word} {rest}"
+    return sentence
+
+
+def display_term(term: str, items: list[ProfileItem], facts: list[Fact]) -> str:
+    for text in [*(item.value.text for item in items if item.kind == "skill"),
+                 *(skill for fact in facts for skill in fact.source.skills)]:
+        if text.lower() == term:
+            return text
+    return term
+
+
+def join_words(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) -> CoverContent:
+    """A complete letter in connected prose, built only from confirmed profile details and inventory facts."""
+    required, preferred = job_keywords(job, facts)
+    roles = section_roles(items)
+    scores = fact_scores(job, facts)
+    by_section: dict[str, list[Fact]] = {}
+    for fact in ranked_facts(job, facts):
+        by_section.setdefault(fact.source.project_id or "", []).append(fact)
+    title = words(job.title)
+
+    # Lead with the roles that best fit: their strongest evidence, plus a bonus when the role itself matches the title.
+    def section_score(section: str) -> float:
+        best = sum(scores[fact.source.id] for fact in by_section[section][:3])
+        return best + 6 * len(words(section) & title)
+    sections = sorted(by_section, key=lambda section: (-section_score(section), section))[:2]
+    chosen = {section: by_section[section][:2] for section in sections}
+    used = [fact for section in sections for fact in chosen[section]]
+    # Posting requirements the inventory supports, most-evidenced first: the shown examples, then any other fact.
+    support_count: dict[str, int] = {}
+    for fact in facts:
+        for term in fact_terms(fact) & required:
+            support_count[term] = support_count.get(term, 0) + 1
+    shown_terms = {term for fact in used for term in fact_terms(fact)}
+    matched = []
+    for term in sorted(support_count, key=lambda value: (value not in shown_terms, -support_count[value], value)):
+        if not any(mentions(term, other) or mentions(other, term) for other in matched):
+            matched.append(term)
+    matched = matched[:3]
+    opening = f"I am writing to apply for the {job.title} position at {job.company}."
+    support = []
+    if matched:
+        shown = [display_term(term, items, facts) for term in matched]
+        opening += f" The role's focus on {join_words(shown)} matches the work I have been doing."
+        support = list(dict.fromkeys([*(fact.source.id for fact in used if fact_terms(fact) & set(matched)),
+                                      *(next(fact.source.id for fact in facts if term in fact_terms(fact))
+                                        for term in matched)]))
+    paragraphs = [Line(text=opening, fact_ids=support, origin="local", rationale="Posting title and matching evidence")]
+    for index, section in enumerate(sections):
+        sentences = [first_person(fact.source.text) for fact in chosen[section]]
+        label, kind = roles.get(section, ("", ""))
+        lead = (f"In my {label} project, " if kind == "project" else f"At {label}, ") if label else \
+            ("In my recent work, " if index == 0 else "In another role, ")
+        first = sentences[0]
+        body = [lead + first] if first.startswith("I ") else [f"{lead.rstrip(', ')} offers a good example. {first}"]
+        for position, sentence in enumerate(sentences[1:]):
+            body.append(f"I also {sentence[2:]}" if position == 0 and sentence.startswith("I ") else sentence)
+        paragraphs.append(Line(text=" ".join(body), fact_ids=[fact.source.id for fact in chosen[section]],
+                               origin="local", rationale="Most relevant inventory evidence"))
+    paragraphs.append(Line(text=f"I would welcome the chance to discuss how this experience could help {job.company}. "
+                                "Thank you for your time and consideration.", origin="local", rationale="Closing"))
+    return CoverContent(greeting=f"Dear {job.company} Hiring Team," if job.company else "Dear Hiring Team,",
+                        paragraphs=paragraphs)
+
+
+# Validation -----------------------------------------------------------------------------------------
+
+def validate_line(line: Line, facts: dict[str, Fact], approved_skills: list[str], *, allowed_text: str = "",
+                  requires_facts: bool = True) -> list[str]:
+    problems = []
+    cited = [facts[fact_id] for fact_id in line.fact_ids if fact_id in facts]
+    if len(cited) != len(line.fact_ids):
+        problems.append("cites an unknown or excluded inventory fact")
+    if requires_facts and not line.fact_ids:
+        problems.append("cites no inventory evidence")
+    evidence = " ".join([*(fact.source.text for fact in cited), allowed_text])
+    full = f"{line.lead_in} {line.text}"
+    extra = numbers(full) - numbers(evidence)
+    if extra:
+        problems.append(f"contains numbers not in its evidence ({', '.join(sorted(extra))})")
+    terms = set(TOPICS) | {skill.lower() for skill in approved_skills} | {
+        skill.lower() for fact in facts.values() for skill in fact.source.skills}
+    supported = {skill.lower() for fact in cited for skill in fact.source.skills} | {
+        skill.lower() for skill in approved_skills}
+    unsupported = sorted(term for term in terms if mentions(term, full) and not mentions(term, evidence)
+                         and not any(term == skill or mentions(term, skill) for skill in supported))
+    if unsupported:
+        problems.append(f"mentions technologies its evidence does not support ({', '.join(unsupported)})")
+    return problems
+
+
+def blocking_issues(content: Content, items: dict[str, ProfileItem], facts: dict[str, Fact],
+                    job: Job) -> list[str]:
+    issues = []
+    approved_skills = [item.value.text for item in items.values() if item.kind == "skill" and item.status == "approved"]
+    used_facts = set()
+    if isinstance(content, ResumeContent):
+        for item_id in content.items:
+            item = items.get(item_id)
+            if item is None:
+                issues.append("A profile item used in this résumé no longer exists.")
+            elif item.status != "approved":
+                issues.append(f"Confirm your résumé profile. The {item.kind} “{item.value.text[:60]}” is new "
+                              f"or unconfirmed.")
+        for skill in content.skills:
+            match = next((item for item in items.values() if item.kind == "skill" and item.value.text == skill), None)
+            if match is None or match.status != "approved":
+                issues.append(f"Confirm your résumé profile or remove the skill “{skill}”.")
+        summary_items = " ".join(items[item_id].value.text for item_id in content.items
+                                 if item_id in items and items[item_id].kind == "summary")
+        for problem in validate_line(content.summary, facts, approved_skills, allowed_text=summary_items,
+                                     requires_facts=False):
+            issues.append(f"Summary {problem}.")
+        used_facts.update(content.summary.fact_ids)
+        for group in content.groups:
+            for line in group.bullets:
+                used_facts.update(line.fact_ids)
+                for problem in validate_line(line, facts, approved_skills):
+                    issues.append(f"Bullet “{line.text[:60]}” {problem}.")
+    else:
+        context = " ".join([job.title, job.company, *(
+            value for item in items.values() if item.status == "approved" and item.kind in {"position", "engagement", "project"}
+            for value in (item.value.client, item.value.employer, item.value.title, item.value.text))])
+        for line in content.paragraphs:
+            used_facts.update(line.fact_ids)
+            for problem in validate_line(line, facts, approved_skills, allowed_text=context,
+                                         requires_facts=line.origin not in {"local"} and line.fact_ids != []):
+                issues.append(f"Paragraph “{line.text[:60]}” {problem}.")
+        for kind in ("name", "contact"):
+            item = next((entry for entry in items.values() if entry.kind == kind and entry.status != "rejected"), None)
+            if item is None or item.status != "approved":
+                issues.append(f"Confirm your {kind} in the résumé profile.")
+    for fact_id in sorted(used_facts):
+        fact = facts.get(fact_id)
+        if fact is not None and not usable(fact):
+            issues.append(f"Inventory fact {fact_id} is not approved or trusted. Trust your master inventory in "
+                          f"Settings, or approve the fact.")
+    return issues
+
+
+# Rendering plan ------------------------------------------------------------------------------------
+
+def first_slot(structure: TemplateStructure, role: str, section: str | None = None) -> int | None:
+    return next((slot.index for slot in structure.slots if slot.role == role
+                 and (section is None or slot.section == section)), None)
+
+
+def bullet_prototype(structure: TemplateStructure, origin: int | None, section: str) -> int | None:
+    if origin is not None:
+        for slot in structure.slots[origin + 1:]:
+            if slot.role == "bullet":
+                return slot.index
+            if slot.role not in {"spacer"}:
+                break
+    return first_slot(structure, "bullet", section) or first_slot(structure, "bullet")
+
+
+def resume_plan(content: ResumeContent, items: dict[str, ProfileItem], structure: TemplateStructure,
+                template_id: str) -> tuple[ResumePlan, set[str], dict[str, str]]:
+    bullet_texts = {slot.text: slot.index for slot in structure.slots if slot.role == "bullet"}
+
+    def item_block(item: ProfileItem, role: str) -> Block:
+        origin = template_index(item, template_id)
+        prototype = first_slot(structure, role) if role != "contact" else first_slot(structure, "contact")
+        value = item.value
+        prototype = prototype if prototype is not None else origin
+        if origin is not None and normalize(value.text) == structure.slots[origin].text:
+            # Unchanged approved line: the renderer copies the template paragraph exactly, links included.
+            return Block(role=role, text=value.text, origin=origin, prototype=prototype)
+        links = [link.model_dump() for link in value.links] if role == "project" else []
+        text = value.text
+        for link in links:
+            text = normalize(text.replace(link["text"], " "))
+        return Block(role=role, text=text or value.text, origin=origin, prototype=prototype, links=links,
+                     segments=[segment.model_dump() for segment in value.segments] if role == "contact" else [])
+
+    def bullets(group: Group, origin: int | None, section: str) -> list[Block]:
+        prototype = bullet_prototype(structure, origin, section)
+        return [Block(role="bullet", text=line.text, lead_in=line.lead_in, prototype=prototype,
+                      origin=bullet_texts.get(visible_text(Block(role="bullet", text=line.text, lead_in=line.lead_in))))
+                for line in group.bullets]
+
+    chosen = [items[item_id] for item_id in content.items if item_id in items]
+    name = next(item for item in chosen if item.kind == "name")
+    contact = next(item for item in chosen if item.kind == "contact")
+    summary_origin = first_slot(structure, "summary")
+    summary_item = next((item for item in chosen if item.kind == "summary"), None)
+    summary = Block(role="summary", text=content.summary.text, lead_in=content.summary.lead_in,
+                    origin=template_index(summary_item, template_id) if summary_item else None, prototype=summary_origin)
+    groups = {group.item_id: group for group in content.groups}
+    experience, projects = [], []
+    for item in chosen:
+        if item.kind == "position":
+            experience.append(item_block(item, "position"))
+            if item.id in groups:
+                experience += bullets(groups[item.id], template_index(item, template_id), "experience")
+        elif item.kind == "engagement":
+            block = item_block(item, "engagement")
+            if block.prototype is None:
+                block.prototype = first_slot(structure, "position")
+            experience.append(block)
+            if item.id in groups:
+                experience += bullets(groups[item.id], template_index(item, template_id), "experience")
+        elif item.kind == "project":
+            block = item_block(item, "project")
+            if block.prototype is None:
+                block.prototype = first_slot(structure, "engagement") or first_slot(structure, "position")
+            projects.append(block)
+            if item.id in groups:
+                projects += bullets(groups[item.id], template_index(item, template_id), "projects")
+    sections = {"experience": experience, "projects": projects,
+                "certifications": [item_block(item, "certification") for item in chosen if item.kind == "certification"],
+                "education": [item_block(item, "education") for item in chosen if item.kind == "education"]}
+    for role in ("certification", "education"):
+        key = "certifications" if role == "certification" else role
+        for block in sections[key]:
+            if block.prototype is None:
+                block.prototype = first_slot(structure, role) or summary_origin
+    plan = ResumePlan(name=item_block(name, "name"), contact=item_block(contact, "contact"), summary=summary,
+                      skills=content.skills, sections=sections)
+    allowed = {slot.text for slot in structure.slots if slot.role == "heading"}
+    blocks = [plan.name, plan.contact, plan.summary, *[block for group in sections.values() for block in group]]
+    allowed |= {visible_text(block) for block in blocks}
+    if content.skills:
+        allowed.add(normalize(f"{SKILLS_LABEL} {SEPARATOR.join(content.skills)}"))
+    links = {}
+    for item in chosen:
+        for link in [*item.value.segments, *item.value.links]:
+            if link.url:
+                links[link.url] = link.text
+    return plan, allowed, links
+
+
+def render(content: ResumeContent, items, structure, template_id, data: bytes):
+    plan, allowed, links = resume_plan(content, items, structure, template_id)
+    rendered = render_resume(data, structure, plan)
+    output = rendered.data
+    if content.balanced_pages and len(content.balanced_pages) == len(rendered.roles):
+        output = apply_spacing(output, rendered.roles, content.balanced_pages)
+    return output, rendered, allowed, links
+
+
+# Fitting ---------------------------------------------------------------------------------------------
+
+class PageCheck(BaseModel):
+    status: Literal["verified", "overflow", "underflow", "unverified"]
+    pages: int | None = None
+    target: int = 2
+    renderer: str = ""
+    checked_at: str
+    notes: list[str] = Field(default_factory=list)
+    fill: float | None = None
+
+
+def checked_at() -> str:
+    return datetime.now(UTC).astimezone(CENTRAL).isoformat(timespec="seconds")
+
+
+TITLE_ROLES = {"heading", "position", "engagement", "project"}
+MAX_EXTRA_BULLETS = 2
+MAX_EXTRA_ATTEMPTS = 4
+
+
+def stranded_titles(roles: list[str], pages: list[int]) -> int | None:
+    """How many headings or role/project titles sit at the bottom of a page with their content on the next one.
+
+    None when Word's paragraph list does not line up with the rendered roles (the check is then not possible).
+    """
+    if len(roles) != len(pages):
+        return None
+    count = 0
+    for index, role in enumerate(roles):
+        if role in TITLE_ROLES:
+            following = next((later for later in range(index + 1, len(roles)) if roles[later] != "spacer"), None)
+            if following is not None and pages[following] != pages[index]:
+                count += 1
+    return count
+
+
+def overlap(first: set[str], second: set[str]) -> float:
+    return len(first & second) / max(1, min(len(first), len(second)))
+
+
+def use_space(content: ResumeContent, items, facts: dict[str, Fact], score: dict[str, float], structure, template_id,
+              data: bytes, renderer: Renderer, measured: Measurement, rendered, notes: list[str]):
+    """With two verified pages, add up to two more relevant, distinct inventory bullets while Word still counts two.
+
+    Keeps an addition only if the page count stays at two and it strands no heading or role title at a page break.
+    Fonts, margins and spacing are never changed. Leaves white space when nothing strong enough remains.
+    """
+    shown = [line for group in content.groups for line in group.bullets]
+    used = {fact_id for line in shown for fact_id in line.fact_ids}
+    shown_scores = [score.get(line.fact_ids[0], 0) for line in shown if line.fact_ids]
+    floor = 0.5 * sum(shown_scores) / len(shown_scores) if shown_scores else 0
+    breaks = stranded_titles(rendered.roles, measured.paragraph_pages)
+    tried: set[str] = set()
+    full: set[str] = set()          # Groups where one more bullet would spill or strand a title.
+    added = attempts = 0
+    while added < MAX_EXTRA_BULLETS and attempts < MAX_EXTRA_ATTEMPTS:
+        texts = [words(line.text) for group in content.groups for line in group.bullets]
+        options = []
+        for group in content.groups:
+            if group.item_id in full:
+                continue
+            for fact_id in group.candidates:
+                if fact_id not in facts or fact_id in used or fact_id in tried:
+                    continue
+                relevant = score.get(fact_id, 0) > 0 and score.get(fact_id, 0) >= floor
+                distinct = all(overlap(words(facts[fact_id].source.text), text) < 0.5 for text in texts)
+                if relevant and distinct:
+                    options.append((score[fact_id], fact_id, group))
+                    break                     # Candidates are in rank order; the first viable one represents the group.
+        if not options:
+            break
+        _, fact_id, group = max(options, key=lambda option: (option[0], option[1]))
+        tried.add(fact_id)
+        attempts += 1
+        line = Line(text=clean(facts[fact_id].source.text), fact_ids=[fact_id], origin="inventory",
+                    rationale="Added to use remaining space on the page")
+        trial = content.model_copy(deep=True)
+        target = next(entry for entry in trial.groups if entry.item_id == group.item_id)
+        target.bullets.append(line)
+        target.candidates = [entry for entry in target.candidates if entry != fact_id]
+        output, trial_rendered, _, _ = render(trial, items, structure, template_id, data)
+        result = renderer.measure(output)
+        trial_breaks = stranded_titles(trial_rendered.roles, result.paragraph_pages)
+        clean_break = trial_breaks is None or breaks is None or trial_breaks <= breaks
+        if result.pages == 2 and clean_break:
+            content, measured, rendered, breaks = trial, result, trial_rendered, trial_breaks
+            used.add(fact_id)
+            added += 1
+            notes.append(f"Added “{line.text[:70]}” to use remaining space on the page.")
+        elif result.pages > 2:
+            full.add(group.item_id)     # This section's page is full; another section may still have room.
+            notes.append(f"“{line.text[:60]}” would push the résumé onto a third page, so it was not added.")
+        else:
+            full.add(group.item_id)
+            notes.append(f"Did not add “{line.text[:60]}” because it would leave a section title alone at the "
+                         f"bottom of a page.")
+    return content, measured, rendered
+
+
+def fit_resume(content: ResumeContent, items, facts: dict[str, Fact], job: Job, structure, template_id,
+               data: bytes, renderer: Renderer | None) -> tuple[ResumeContent, PageCheck]:
+    """Choose bullets so the résumé renders on exactly two pages. Never shrinks fonts or margins."""
+    if renderer is None or not renderer.available():
+        return content, PageCheck(status="unverified", checked_at=checked_at(), notes=[
+            "Microsoft Word is unavailable, so Nova could not verify the page count. Open the downloaded file in "
+            "Word to confirm it is exactly two pages."])
+    required, preferred = job_keywords(job, list(facts.values()))
+    content = content.model_copy(deep=True)
+    content.balanced_pages = []
+    notes, added = [], set()
+    lexical = lexical_scores(job, list(facts.values()))
+    score = {fact_id: relevance(fact, required, preferred) + lexical.get(fact_id, 0) for fact_id, fact in facts.items()}
+    kinds = {item_id: items[item_id].kind for item_id in items}
+    try:
+        for _ in range(24):
+            output, rendered, _, _ = render(content, items, structure, template_id, data)
+            measured = renderer.measure(output)
+            if measured.pages > 2:
+                # The owner's own lines are removed last.
+                removable = [(score.get(line.fact_ids[0] if line.fact_ids else "", 0) + (100 if line.origin == "owner" else 0),
+                              index, group, line)
+                             for group in content.groups if len(group.bullets) > MIN_BULLETS.get(kinds.get(group.item_id), 1)
+                             for index, line in enumerate(group.bullets)]
+                if not removable:
+                    notes.append("The résumé still runs past two pages with the minimum bullets. Shorten the wording "
+                                 "of long bullets or remove a section, then check again.")
+                    return content, PageCheck(status="overflow", pages=measured.pages, renderer=renderer.name,
+                                              checked_at=checked_at(), notes=notes, fill=measured.fill)
+                _, _, group, line = min(removable, key=lambda entry: (entry[0], -entry[1]))
+                group.bullets.remove(line)
+                group.candidates = [*line.fact_ids[:1], *group.candidates]
+                notes.append(f"Removed “{line.text[:70]}” to fit two pages.")
+                continue
+            if measured.pages < 2:
+                options = [(score.get(fact_id, 0), group, fact_id) for group in content.groups
+                           for fact_id in group.candidates[:1] if fact_id in facts and fact_id not in added]
+                if not options:
+                    notes.append("Every relevant included fact is already on the page and the résumé fits on one page.")
+                    return content, PageCheck(status="underflow", pages=measured.pages, renderer=renderer.name,
+                                              checked_at=checked_at(), notes=notes, fill=measured.fill)
+                _, group, fact_id = max(options, key=lambda entry: entry[0])
+                fact = facts[fact_id]
+                group.candidates.remove(fact_id)
+                group.bullets.append(Line(text=clean(fact.source.text), fact_ids=[fact_id], origin="inventory",
+                                          rationale="Added to fill the second page"))
+                added.add(fact_id)
+                trial, trial_rendered, _, _ = render(content, items, structure, template_id, data)
+                if renderer.measure(trial).pages > 2:
+                    group.bullets.pop()
+                    group.candidates.insert(0, fact_id)
+                    notes.append("Adding more evidence would spill onto a third page.")
+                    measured = renderer.measure(render(content, items, structure, template_id, data)[0])
+                    if measured.pages < 2:
+                        return content, PageCheck(status="underflow", pages=measured.pages, renderer=renderer.name,
+                                                  checked_at=checked_at(), notes=notes, fill=measured.fill)
+                    break
+                notes.append(f"Added “{fact.source.text[:70]}” to fill the second page.")
+                continue
+            break
+        else:
+            return content, PageCheck(status="overflow", pages=None, renderer=renderer.name, checked_at=checked_at(),
+                                      notes=[*notes, "Nova stopped adjusting after several attempts."])
+        output, rendered, _, _ = render(content, items, structure, template_id, data)
+        measured = renderer.measure(output)
+        if measured.pages == 2:
+            content, measured, rendered = use_space(content, items, facts, score, structure, template_id, data,
+                                                     renderer, measured, rendered, notes)
+        if measured.pages == 2 and measured.fill is not None and measured.fill < 0.6 \
+                and len(measured.paragraph_pages) == len(rendered.roles):
+            trial = content.model_copy(update={"balanced_pages": measured.paragraph_pages})
+            balanced = renderer.measure(render(trial, items, structure, template_id, data)[0])
+            if balanced.pages == 2:
+                content, measured = trial, balanced
+                notes.append("Applied the approved page-two spacing to reduce empty space.")
+            else:
+                notes.append("The page-two spacing pass would spill onto a third page, so it was not applied.")
+        status = "verified" if measured.pages == 2 else ("overflow" if measured.pages > 2 else "underflow")
+        return content, PageCheck(status=status, pages=measured.pages, renderer=renderer.name, checked_at=checked_at(),
+                                  notes=notes, fill=measured.fill)
+    except RendererUnavailable as error:
+        return content, PageCheck(status="unverified", checked_at=checked_at(), notes=[
+            f"{error} Open the downloaded file in Word to confirm the page count."])
+
+
+# ATS report ------------------------------------------------------------------------------------------
+
+def ats_report(content: Content, job: Job, facts: dict[str, Fact], items: dict[str, ProfileItem],
+               structure: TemplateStructure | None) -> dict:
+    required, preferred = job_keywords(job, list(facts.values()))
+    keywords = sorted(required | preferred)
+    if isinstance(content, ResumeContent):
+        texts = [content.summary.text, *content.skills, *(line.text for group in content.groups for line in group.bullets)]
+    else:
+        texts = [line.text for line in content.paragraphs]
+    shown = " ".join(texts)
+    evidence = {term for fact in facts.values() if fact.status != "rejected" for term in fact_terms(fact)}
+    approved_skills = {item.value.text.lower() for item in items.values() if item.kind == "skill" and item.status == "approved"}
+    covered = [keyword for keyword in keywords if mentions(keyword, shown)]
+    supported = [keyword for keyword in keywords if keyword not in covered and (keyword in evidence or keyword in approved_skills)]
+    gaps = [keyword for keyword in keywords if keyword not in covered and keyword not in supported]
+    warnings = list(structure.warnings) if structure else []
+    headings = {slot.section for slot in structure.slots if slot.role == "heading"} if structure else set()
+    if structure and not {"experience", "education"} <= headings:
+        warnings.append("Use standard section headings such as Professional Experience and Education.")
+    return {"keywords": keywords, "covered": covered, "supported_not_shown": supported, "not_evidenced": gaps,
+            "warnings": warnings}
+
+
+def render_cover(content: CoverContent, items: dict[str, ProfileItem], structure: TemplateStructure,
+                 template_id: str, data: bytes, today: str) -> tuple[bytes, set[str], dict[str, str]]:
+    chosen = {item.kind: item for item in sorted(items.values(), key=lambda entry: entry.sort)
+              if item.kind in {"name", "contact"} and item.status != "rejected"}
+    name, contact = chosen["name"], chosen["contact"]
+    name_block = Block(role="name", text=name.value.text, origin=template_index(name, template_id),
+                       prototype=first_slot(structure, "name"))
+    contact_block = Block(role="contact", text=contact.value.text, origin=template_index(contact, template_id),
+                          prototype=first_slot(structure, "contact"),
+                          segments=[segment.model_dump() for segment in contact.value.segments])
+    body = [today, content.greeting, *(line.text for line in content.paragraphs), content.closing,
+            name.value.text.title() if name.value.text.isupper() else name.value.text]
+    output = render_letter(data, structure, name_block, contact_block, body)
+    allowed = {visible_text(name_block), visible_text(contact_block), *(normalize(text) for text in body)}
+    links = {link.url: link.text for link in contact.value.segments if link.url}
+    return output, allowed, links

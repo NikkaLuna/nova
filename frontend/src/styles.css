@@ -255,3 +255,54 @@ blockquote { margin: 4px 0; padding-left: 8px; border-left: 2px solid #a195ad; c
 .backup-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #4a4652; border-radius: 9px; }
 .backup-list li > div { display: grid; gap: 3px; min-width: 0; }
 .backup-list code { font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+a.outline, a.primary { text-decoration: none; color: inherit; }
+.tabs { margin-bottom: 14px; }
+.template-entry, .profile-group, .document-review > section { margin-top: 16px; display: grid; gap: 8px; }
+.profile-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #4a4652; border-radius: 9px; }
+.alternatives, .fact-notes, .candidates, .issues, .document-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.document-list { list-style: none; padding: 0; }
+.document-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.skill-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 14px; background: #3d4250; border: 1px solid #5d6070; }
+.chip.approved { background: #405249; }
+.chip.rejected { text-decoration: line-through; opacity: .7; }
+.badge.small { font-size: .75em; padding: 2px 8px; }
+.badge.pending { background: #5a4a3a; color: #f3dcc2; }
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.compare > div { padding: 10px; border-radius: 9px; background: #252632; }
+.compare h4 { margin: 0 0 6px; color: var(--muted); font-weight: 400; }
+.diff ins { background: #405249; color: #e3f7ea; text-decoration: none; }
+.diff del { background: #5a3846; color: #f1d5df; }
+.line-editor { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid #3f3d48; }
+.line-editor textarea { min-height: 3.2em; }
+.slot-table { width: 100%; border-collapse: collapse; font-size: .85em; }
+.slot-table th, .slot-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #3f3d48; vertical-align: top; }
+@media (max-width: 760px) { .compare { grid-template-columns: 1fr; } }
+
+
+/* Streamlined documents: preview, status and one-time setup. */
+.document-screen, .setup-panel, .resume-settings { display: grid; gap: 12px; }
+.document-preview { background: #fbfaf7; color: #1f1f24; border-radius: 6px; padding: clamp(18px, 3vw, 40px); font-family: "Times New Roman", Georgia, serif; line-height: 1.35; max-width: 820px; box-shadow: 0 2px 14px #0005; }
+.document-preview p, .document-preview h4 { margin: 0 0 6px; }
+.document-preview h4 { margin-top: 14px; font-size: .95em; letter-spacing: .04em; border-bottom: 1px solid #c9c4bb; padding-bottom: 2px; }
+.document-preview .preview-name { font-size: 1.5em; font-weight: 700; text-align: center; }
+.document-preview .preview-contact { text-align: center; font-size: .9em; }
+.document-preview .preview-position, .document-preview .preview-engagement, .document-preview .preview-project { font-weight: 700; margin-top: 8px; }
+.document-preview .preview-bullet { padding-left: 1.2em; text-indent: -.9em; }
+.document-preview .preview-bullet::before { content: "• "; }
+.document-preview.cover_letter .preview-body { margin-bottom: 12px; }
+.status-line { color: var(--muted); }
+.clarify { border: 1px solid #b98a5e; background: #4a3d33; border-radius: 9px; padding: 10px 14px; }
+.clarify h3 { margin: 0 0 6px; }
+.badge.needs_attention { background: #6a4b2f; color: #ffe3c6; }
+.badge.draft { background: #3d4250; color: var(--muted); }
+.working { font-style: italic; }
+.setup-steps { display: grid; gap: 14px; padding-left: 20px; }
+.setup-steps h3 { margin: 0 0 4px; }
+.profile-summary .block { display: block; }
+.evidence-list { display: grid; gap: 10px; padding-left: 18px; }
+.evidence-list p { margin: 0; }
+details.advanced > summary { cursor: pointer; color: var(--muted); }
+.advanced-body { display: grid; gap: 10px; margin-top: 10px; }
+.document-preview .preview-closing { margin-top: 10px; }
+.document-preview .preview-signature { margin-top: 18px; }

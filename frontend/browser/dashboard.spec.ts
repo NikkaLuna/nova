@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
 test("dashboard matches the reference structure and respects reduced motion", async ({ page }, info) => {
@@ -186,4 +189,86 @@ test("create and verify a local backup from Settings without any restore control
   await panel.getByRole("button", { name: "Verify" }).first().click();
   await expect(panel.getByRole("status")).toContainText("Checksums, integrity and records match");
   await expect(page.getByRole("button", { name: /restore/i })).toHaveCount(0);
+});
+
+test("generate a finished résumé in one click after a one-time setup", async ({ page, request }) => {
+  const root = resolve(import.meta.dirname, "..", "..");
+  const python = resolve(root, ".venv", "Scripts", "python.exe");
+  const fixture = (code: string) => execFileSync(python, ["-c", code], { cwd: root, maxBuffer: 20_000_000 });
+  const template = fixture("import sys; from tests.word_fixtures import template_bytes; sys.stdout.buffer.write(template_bytes())");
+  const facts = JSON.parse(fixture("import json; from tests.word_fixtures import facts; print(json.dumps([f.model_dump(mode='json') for f in facts()]))").toString());
+  expect((await request.post("/api/inventory/import", { data: { schema_version: "2.1", facts } })).ok()).toBe(true);
+  const job = await (await request.post("/api/jobs", { data: {
+    title: "Tailoring Fixture Engineer", company: "Synthetic Health", workplace: "remote", texas: "allowed",
+    employment: "permanent", salary_min: 12_500_000,
+    description: "Build Python APIs and LangChain workflows. Requirements: Python, SQL and monitoring.",
+  } })).json();
+
+  // Find the job, save it, and click Generate résumé.
+  await page.goto("/#opportunities");
+  await page.getByRole("button", { name: "Tailoring Fixture Engineer", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Save job" }).click();
+  await expect(dialog.getByText("Saved", { exact: true })).toBeVisible();
+  await dialog.getByRole("link", { name: "Generate résumé" }).click();
+
+  // First time only: choose the template, then one confirmation covers the profile and the trusted inventory.
+  await expect(page.getByRole("heading", { name: "One-time setup" })).toBeVisible();
+  await page.getByLabel("Résumé template (.docx)").setInputFiles({ name: "synthetic-template.docx",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: template });
+  await expect(page.getByText("synthetic-template.docx · 3 roles")).toBeVisible();
+  await expect(page.getByText("TAYLOR SAMPLE")).toBeVisible();
+  await expect(page.getByLabel(/Use my master inventory \(\d+ entries in \d+ sections\)/)).toBeChecked();
+  await page.getByRole("button", { name: "Confirm and generate résumé" }).click();
+
+  // The finished résumé: preview, status and three actions. No fact or bullet approvals.
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible({ timeout: 30_000 });
+  const preview = page.getByRole("article", { name: "Résumé preview" });
+  await expect(preview).toContainText("TAYLOR SAMPLE");
+  await expect(preview).toContainText("fictional warehouses");
+  await expect(page.getByText(/posting keywords shown · Drafted locally/)).toBeVisible();
+  await expect(page.getByText(/Microsoft Word is unavailable/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Regenerate" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit" }).click();
+  const summary = page.getByRole("textbox", { name: "Summary" });
+  await summary.fill(`${await summary.inputValue()} Focused on dependable delivery.`);
+  await page.getByRole("button", { name: "Save and finish" }).click();
+  await expect(page.getByText("Saved. Nova rechecked it and updated the Word file.")).toBeVisible();
+  await expect(preview).toContainText("Focused on dependable delivery.");
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download DOCX" }).click();
+  const file = await (await download).path();
+  expect(readFileSync(file).subarray(0, 2).toString()).toBe("PK");
+
+  // Setup is remembered: the cover letter takes one click.
+  await page.goto(`/#documents/${job.id}/cover_letter`);
+  await expect(page.getByRole("article", { name: "Cover letter preview" })).toContainText("Synthetic Health", { timeout: 30_000 });
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Cover letter preview" })).toContainText(/Sincerely,\s*Taylor Sample$/);
+  await expect(page.getByRole("article", { name: "Cover letter preview" }).getByText(/^At Harbor Demo, I /)).toBeVisible();
+
+  // Both files for the same job download from the Documents list.
+  await page.goto("/#documents");
+  for (const label of ["Download Résumé DOCX", "Download Cover letter DOCX"]) {
+    const saved = page.waitForEvent("download");
+    await page.getByRole("link", { name: label }).first().click();
+    expect(readFileSync(await (await saved).path()).subarray(0, 2).toString()).toBe("PK");
+  }
+
+  // A résumé left unfinished by the earlier step-by-step flow finishes when opened.
+  const second = await (await request.post("/api/jobs", { data: {
+    title: "Legacy Draft Engineer", company: "Synthetic Clinic", workplace: "remote", texas: "allowed",
+    employment: "permanent", salary_min: 12_500_000, description: "Build Python APIs. Requirements: Python and SQL.",
+  } })).json();
+  expect((await request.post(`/api/jobs/${second.id}/documents`, { data: { kind: "resume" } })).ok()).toBe(true);
+  await page.reload();
+  await page.getByRole("button", { name: "Finish and download" }).click();
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("link", { name: "Download DOCX" })).toBeVisible();
+
+  await page.goto("/#settings");
+  await expect(page.getByLabel("Use OpenAI to tailor wording and choose the strongest accomplishments")).not.toBeChecked();
+  await expect(page.getByLabel(/Trust my master inventory/)).toBeChecked();
 });

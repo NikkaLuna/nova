@@ -24,4 +24,45 @@ Compare the two mixed-duty cases at identical pay. Flag travel, interview logist
 
 Check that the new Technical Skills block follows Summary, includes only approved skills and retains bold label, manual break and spaced middle dots. Verify both Professional Experience and Technical Projects remain populated. Retest two-page fit.
 
+Phase 3 as implemented (Dec 18) • tests/test_documents.py uses a synthetic template (tests/word_fixtures.py) with mixed runs, color, native list bullets, hyperlinks and no Technical Skills paragraph, plus a deterministic stand-in renderer. It covers:
+- structure detection and table rejection
+- an unchanged master hash, and template import creating zero inventory records and only pending profile suggestions
+- profile source merging, with the owner's edits keeping their confirmation
+- drafts that use exact fact text, exclude rejected facts and block unapproved claims
+- byte-identical unchanged lines, Technical Skills formatting, bullets and links in the export
+- overflow and sparse pages
+- the missing-renderer confirmation path
+- fake metrics, invented skills, invented fact IDs and uncited bullets
+- leftover template text, unapproved links and hidden text
+- the cover letter
+- opt-in OpenAI wording: off by default, invalid proposals rejected, no personal identifiers sent, settlement, and budget refusal before any call
+- backups with linked documents, tampering and restore
+- the v2→v3 upgrade with a pre-migration backup
+- the API flow
+
+Streamlined workflow (Dec 18) • tests/test_streamlined_documents.py covers:
+- one-time setup in place of individual approvals: trust leaves review states unchanged, and rejected facts are never usable
+- differing wording shown but not asked about; new items asking once
+- one-click generation producing a ready, page-verified DOCX with exact-fact bullets, a preview, job association and recorded evidence
+- edits finishing automatically, with an unsupported number asking first while the last file stays downloadable
+- regeneration
+- cover letters, and a missing Word still finishing with a notice
+- trust refreshing match evidence only when it changes
+- OpenAI tailoring as a Settings opt-in:
+  - invented metrics and out-of-group citations rejected, with local fill
+  - no name, contact, links or section labels sent
+  - budget settled
+  - provider failure and exhausted budget falling back to local drafting
+- the API flow
+- finishing a résumé left unfinished by the earlier flow
+- export-failure reasons kept until a retry succeeds
+- the local cover letter as signed, connected prose
+- the OpenAI full-letter pass: placeholders resolved locally, no names, contact details or employer labels sent, invented claims falling back to the local letter, and an invalid middle paragraph dropped
+- both files downloadable for one job
+- spare room on page two used for one relevant, distinct bullet (at most two), with weak leftovers skipped
+- an addition refused when it would strand a section title, or when it nearly copies a bullet already shown
+- stranded-title detection
+
+The browser test covers save job → Generate résumé → one-time setup (template, profile, trusted inventory) → finished preview → Edit → Download → one-click cover letter (signed, prose) → both downloads from the Documents list → opening an unfinished résumé finishes it → Settings. Real Word checks are run separately on copies, never on the master.
+
 Phase 3 • Test a sparse second page and a nearly full one. Compare text and link targets before and after balancing. Check for exactly two rendered pages without split bullets or orphan headings.

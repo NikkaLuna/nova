@@ -17,6 +17,11 @@ Build from a private working copy. Preserve run formatting, paragraph properties
 
 Use synthetic fixtures containing unique dummy facts and links. Ensure none survive without independent approval and that importing a template changes zero inventory records. Validate pagination in Word or request manual confirmation when unavailable. Keep two pages by editing wording and selection within the original formatting.
 
+## Implementation notes • December 18
+- Nova never edits the master. Import stores a byte-identical private copy (SHA-256 checked) and every export starts from that copy.
+- The owner's Dec 17 résumé matches the "second example" described above (Technical Skills at paragraph 4, no experience bullets), so Nova refuses it as a master. The private spacing reference named below has the full structure and the approved page balance (Word reports two pages, with page two starting at the second client engagement). The owner chooses which file to import.
+- With the owner's approval, template paragraphs prefill pending résumé-profile suggestions (name, contact, summary, skills, positions, engagements, projects, credentials, education). Nothing is approved automatically, template bullets are never imported, and importing a template changes zero inventory records.
+
 ## Approved page balance • December 18
 Use Andrea_Hayes_Cohere_Health_Resume.docx as an optional private reference for spacing only. Preserve the original first-page styling. In the approved two-page example, page two starts with the second client engagement. Use 8 pt after page-two experience and project bullets, 5 pt after project titles, 12 pt before Certifications and Education headings and 6 pt before individual certification and education paragraphs. Target the same comfortable density when content changes. Do not force a fixed split if it creates overflow. Apply by paragraph role, never by absolute index.
 

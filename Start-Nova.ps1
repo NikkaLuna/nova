@@ -19,7 +19,7 @@ try {
     # A stopped Nova will have no health endpoint yet.
 }
 if ($Existing.app -eq 'Nova') {
-    if ($Existing.phase -ne 2) { throw 'Stop the earlier Nova session with Ctrl+C, then start Nova again.' }
+    if ($Existing.phase -ne 3) { throw 'Stop the earlier Nova session with Ctrl+C, then start Nova again.' }
     if (-not $NoBrowser) { Start-Process $Address }
     Write-Host "Nova is already running at $Address."
     return
@@ -35,7 +35,7 @@ try {
             for ($Attempt = 0; $Attempt -lt 30; $Attempt++) {
                 try {
                     $Health = Invoke-RestMethod "$LocalAddress/api/health" -TimeoutSec 1
-                    if ($Health.app -eq 'Nova' -and $Health.phase -eq 2) {
+                    if ($Health.app -eq 'Nova' -and $Health.phase -eq 3) {
                         Start-Process $LocalAddress
                         return
                     }

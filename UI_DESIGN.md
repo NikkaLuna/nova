@@ -9,6 +9,7 @@ Keep the dusty rose to lavender to slate-blue gradient and faint connected const
 - Applications • Editable status timeline, contacts and follow-ups.
 - Interviews • Interview date, notes and preparation on demand.
 - Documents • Side-by-side review, change highlights, page check, version history and Word export.
+  Implemented Dec 18 as a streamlined screen. The job dialog's Generate résumé button leads to a finished preview with Download DOCX, Edit and Regenerate, plus a one-line status (pages, keywords, drafting method). Comparison, evidence, ATS detail and versions sit in a collapsed "Evidence and checks" section. Setup, profile and template management live in Settings, and a first-run setup panel appears once.
 - Professional Experience • Import notes, review source excerpts and approve facts.
 - Analytics • Charts and accessible tables using the same filters.
 - Settings • Preferences, connectors, schedule, budget, backups and diagnostics.

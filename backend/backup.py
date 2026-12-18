@@ -25,14 +25,18 @@ from .migrations import CURRENT_VERSION
 from .screening import JobInput, Screening
 
 
-FORMAT = 1
+FORMAT = 2
+READABLE_FORMATS = {1, 2}
 DATABASE_FILE = "nova.sqlite3"
+DOCUMENTS = "documents"
 MANIFEST_FILE = "manifest.json"
 NAME = re.compile(r"^nova-backup-\d{8}T\d{12}Z-[a-z0-9-]{1,40}-[0-9a-f]{8}$")
 SIDECARS = ("-journal", "-wal", "-shm")
 TABLES = {
     1: ("jobs", "decisions", "settings"),
     2: ("jobs", "decisions", "settings", "facts", "evaluations", "deferred_evaluations", "usage"),
+    3: ("jobs", "decisions", "settings", "facts", "evaluations", "deferred_evaluations", "usage",
+        "profile_items", "templates", "documents", "document_revisions", "document_facts"),
 }
 
 
@@ -53,6 +57,25 @@ class BackupInfo(BaseModel):
 def backup_root(db_path: Path) -> Path:
     """Backups live beside the database, outside the project folder by default."""
     return Path(db_path).parent / "backups"
+
+
+def documents_dir(db_path: Path) -> Path:
+    """Templates and exported documents for this database, kept beside it outside the project."""
+    db_path = Path(db_path)
+    return db_path.with_name(f"{db_path.stem}-documents")
+
+
+def document_files(root: Path) -> list[Path]:
+    if not root.is_dir():
+        return []
+    return sorted(path for path in root.rglob("*") if path.is_file())
+
+
+def safe_relative(value) -> bool:
+    if not isinstance(value, str) or "\\" in value or value.startswith("/") or ":" in value:
+        return False
+    parts = value.split("/")
+    return len(parts) >= 2 and parts[0] == DOCUMENTS and all(part not in {"", ".", ".."} for part in parts)
 
 
 def sha256(path: Path) -> str:
@@ -101,11 +124,28 @@ def inspect(path: Path) -> tuple[int, dict[str, int]]:
             if version >= 2:
                 for (source,) in db.execute("SELECT source FROM facts"):
                     FactSource.model_validate_json(source)
+            if version >= 3:
+                for (value,) in db.execute("SELECT value FROM profile_items"):
+                    if not isinstance(json.loads(value), dict):
+                        raise BackupError("A stored profile item is malformed.")
+                for (content,) in db.execute("SELECT content FROM document_revisions"):
+                    if not isinstance(json.loads(content), dict):
+                        raise BackupError("A stored document revision is malformed.")
             return version, counts
     except sqlite3.DatabaseError as error:
         raise BackupError(f"The database could not be read: {error}") from error
-    except ValidationError as error:
-        raise BackupError("A stored job or inventory record does not match Nova's current format.") from error
+    except (ValidationError, ValueError) as error:
+        raise BackupError("A stored job, inventory or document record does not match Nova's current format.") from error
+
+
+def linked_files(path: Path) -> dict[str, str]:
+    """Document files the database refers to, as relative path -> SHA-256."""
+    with closing(sqlite3.connect(path)) as db:
+        if db.execute("PRAGMA user_version").fetchone()[0] < 3:
+            return {}
+        rows = db.execute("""SELECT path, sha256 FROM templates
+            UNION ALL SELECT file_path, sha256 FROM document_revisions WHERE file_path IS NOT NULL""").fetchall()
+    return {f"{DOCUMENTS}/{relative}": digest for relative, digest in rows}
 
 
 def folder_for(db_path: Path, name: str) -> Path:
@@ -122,7 +162,7 @@ def read_manifest(folder: Path) -> dict:
         manifest = json.loads((folder / MANIFEST_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise BackupError("The backup manifest is missing or unreadable.") from error
-    if not isinstance(manifest, dict) or manifest.get("app") != "Nova" or manifest.get("format") != FORMAT:
+    if not isinstance(manifest, dict) or manifest.get("app") != "Nova" or manifest.get("format") not in READABLE_FORMATS:
         raise BackupError("The backup manifest is not a supported Nova manifest.")
     return manifest
 
@@ -142,13 +182,21 @@ def verify_folder(folder: Path, name: str) -> BackupInfo:
     if info.name != name:
         raise BackupError("The backup folder name does not match its manifest.")
     files = manifest["files"]
-    if [entry.get("path") for entry in files] != [DATABASE_FILE]:
+    paths = [entry.get("path") for entry in files]
+    if not paths or paths[0] != DATABASE_FILE or len(set(paths)) != len(paths) or not all(
+            safe_relative(path) for path in paths[1:]) or (manifest["format"] == 1 and len(paths) != 1):
         raise BackupError("The backup manifest lists unexpected files.")
+    for entry in files:
+        stored = folder / entry["path"]
+        if not stored.is_file():
+            raise BackupError(f"The backup file {entry['path']} is missing.")
+        if stored.stat().st_size != entry.get("bytes") or sha256(stored) != entry.get("sha256"):
+            label = "database" if entry["path"] == DATABASE_FILE else f"file {entry['path']}"
+            raise BackupError(f"The backup {label} checksum does not match its manifest.")
+    actual = {path.relative_to(folder).as_posix() for path in document_files(folder / DOCUMENTS)}
+    if actual != set(paths[1:]):
+        raise BackupError("The backup documents folder does not match its manifest.")
     database = folder / DATABASE_FILE
-    if not database.is_file():
-        raise BackupError("The backup database file is missing.")
-    if database.stat().st_size != files[0].get("bytes") or sha256(database) != files[0].get("sha256"):
-        raise BackupError("The backup database checksum does not match its manifest.")
     # Open a staging copy so verification can never alter the stored backup.
     staging = folder.parent / f".verify-{uuid4().hex}"
     staging.mkdir()
@@ -156,10 +204,15 @@ def verify_folder(folder: Path, name: str) -> BackupInfo:
         trial = staging / DATABASE_FILE
         shutil.copyfile(database, trial)
         version, counts = inspect(trial)
+        links = linked_files(trial)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     if version != info.schema_version or counts != info.record_counts:
         raise BackupError("The backup contents do not match the schema version or record counts in its manifest.")
+    checksums = {entry["path"]: entry["sha256"] for entry in files}
+    for path, digest in links.items():
+        if checksums.get(path) != digest:
+            raise BackupError(f"The backup is missing linked document {path} or its checksum differs.")
     return info
 
 
@@ -182,11 +235,19 @@ def create_backup(db_path: Path, reason: str = "manual") -> BackupInfo:
         except sqlite3.DatabaseError as error:
             raise BackupError(f"The database could not be copied: {error}") from error
         version, counts = inspect(database)
+        # Templates and exports are write-once, so every file the snapshot refers to already exists.
+        listed = [{"path": DATABASE_FILE, "bytes": database.stat().st_size, "sha256": sha256(database)}]
+        source_documents = documents_dir(db_path)
+        for source in document_files(source_documents):
+            relative = f"{DOCUMENTS}/{source.relative_to(source_documents).as_posix()}"
+            target = staging / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            listed.append({"path": relative, "bytes": target.stat().st_size, "sha256": sha256(target)})
         manifest = {
             "format": FORMAT, "app": "Nova", "name": name, "created_at": now.isoformat(timespec="seconds"),
             "reason": label, "schema_version": version, "sqlite_version": sqlite3.sqlite_version,
-            "files": [{"path": DATABASE_FILE, "bytes": database.stat().st_size, "sha256": sha256(database)}],
-            "record_counts": counts,
+            "files": listed, "record_counts": counts,
         }
         (staging / MANIFEST_FILE).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         info = verify_folder(staging, name)
@@ -229,6 +290,15 @@ def preserve_raw(db_path: Path) -> Path:
             if sha256(target) != sha256(source):
                 raise BackupError("Nova could not preserve the current database. Nothing was restored.")
             files.append({"path": source.name, "bytes": target.stat().st_size, "sha256": sha256(target)})
+    live_documents = documents_dir(db_path)
+    for source in document_files(live_documents):
+        relative = f"{DOCUMENTS}/{source.relative_to(live_documents).as_posix()}"
+        target = folder / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        if sha256(target) != sha256(source):
+            raise BackupError("Nova could not preserve the current documents. Nothing was restored.")
+        files.append({"path": relative, "bytes": target.stat().st_size, "sha256": sha256(target)})
     (folder / MANIFEST_FILE).write_text(json.dumps({
         "format": FORMAT, "app": "Nova", "kind": "unverified raw copy before restore", "files": files,
     }, indent=2), encoding="utf-8")
@@ -258,9 +328,24 @@ def restore_backup(db_path: Path, name: str, *, approved: bool) -> dict:
         shutil.copyfile(folder / DATABASE_FILE, source)
         if sha256(source) != sha256(folder / DATABASE_FILE):
             raise BackupError("The staged restore copy does not match the backup. Nothing was restored.")
+        documents = staging / DOCUMENTS
+        documents.mkdir()
+        for stored in document_files(folder / DOCUMENTS):
+            target = staging / stored.relative_to(folder).as_posix()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(stored, target)
+            if sha256(target) != sha256(stored):
+                raise BackupError("A staged document does not match the backup. Nothing was restored.")
         db_path.parent.mkdir(parents=True, exist_ok=True)
         # SQLite's backup facility writes the live file transactionally and handles its journal.
         copy_database(source, db_path)
+        # The replaced documents are already in the pre-restore backup or preserved copy.
+        live_documents = documents_dir(db_path)
+        replaced = live_documents.with_name(f"{live_documents.name}.replaced-{uuid4().hex}")
+        if live_documents.exists():
+            os.rename(live_documents, replaced)
+        os.rename(documents, live_documents)
+        shutil.rmtree(replaced, ignore_errors=True)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     version, counts = inspect(db_path)

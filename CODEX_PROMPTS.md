@@ -13,7 +13,7 @@ Read AGENTS.md and DEVELOPMENT_HANDOFF.md, inspect the files it lists and run th
 ## 2a · Backup and restore (pulled forward, done Dec 18)
 Implemented ahead of Phase 3. See DEVELOPMENT_HANDOFF.md. The remaining phase 6 backup scope (scheduled runs, rotation, document checks) stays in prompts 4 and 6.
 
-## 3 · Documents
+## 3 · Documents (implemented Dec 18, not yet approved; see DEVELOPMENT_HANDOFF.md)
 Follow WORD_TEMPLATE.md. Implement phase 3 using a synthetic two-page Word template with mixed formatting. Demonstrate an approved export and an overflow failure. Show original versus revised content. Report any real Word checks still required.
 
 ## 4 · Discovery

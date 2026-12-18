@@ -16,3 +16,8 @@ playwright-report/
 Nova-*-Master-Inventory.*
 *.log
 backups/
+# Private résumés, templates, exports and Nova document folders stay out of Git.
+*.docx
+*.dotx
+*.pdf
+*-documents/

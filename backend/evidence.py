@@ -282,7 +282,8 @@ def score_evidence(job: Job, evidence: Evidence, facts: list[Fact], as_of: date,
     gaps = [item for item in criteria if item.required and item.level != "direct"]
     binding = [item for item in gaps if item.years or item.dimension == "Technical ownership"]
     cited_ids = {fact_id for item in criteria for fact_id in item.fact_ids}
-    unreviewed = [fact.source.id for fact in facts if fact.source.id in cited_ids and fact.status != "approved"]
+    unreviewed = [fact.source.id for fact in facts if fact.source.id in cited_ids and fact.status != "approved"
+                  and not fact.trusted]
     provisional = (job.screening.status != Result.PASS or score is None or
                    bool(unreviewed) or any(item.level == "unknown" for item in [*gaps, *core]))
     band = ("Unscored" if score is None else "Priority" if score >= 90 else "Strong" if score >= 80

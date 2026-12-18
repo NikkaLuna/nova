@@ -20,9 +20,9 @@ The owner chose to pull backup and restore forward from phase 6 before phase 3, 
 | 1. Offline dashboard | Done |
 | 2. Evidence and matching | Done |
 | 6a. Backup and restore, pulled forward | Done. Verified, uniquely named manual and pre-migration backups. Offline restore with approval and a pre-restore copy. See ARCHITECTURE.md. |
-| 3. Word workflow | Next. Begin only after 6a is verified. |
-| 4. Discovery | Planned. Add the 18:30 Central scheduled backup and 7/4/12 rotation with the opt-in Task Scheduler activation. |
+| 3. Word workflow | Implemented and checkpointed (Dec 18), **not yet approved**. Open: excessive page-two white space on generated résumés. Streamlined at the owner's request the same day. One-time setup (template, profile, trusted inventory); one-click Generate with automatic validation, ATS analysis, Word page fitting and export; preview with Edit, Regenerate and Download; OpenAI tailoring as a Settings opt-in with local fallback. Exports are write-once and covered by backups. See DEVELOPMENT_HANDOFF.md. |
+| 4. Discovery | Next. Add the 18:30 Central scheduled backup and 7/4/12 rotation with the opt-in Task Scheduler activation. |
 | 5. Tracking | Planned |
-| 6. Reporting and release | Planned. Remaining backup scope: document and link checks, rotation, clean-install and upgrade tests. |
+| 6. Reporting and release | Planned. Remaining backup scope: rotation, clean-install and upgrade tests. |
 
 Each phase that changes the schema must add a migration step and the backup table list described in ARCHITECTURE.md. DEVELOPMENT_HANDOFF.md records progress within the current step.

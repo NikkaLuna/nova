@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from .fixtures import sample_jobs
 from .job_urls import url_identity
 from .backup import create_backup
-from .migrations import CURRENT_VERSION, install_phase_two
+from .migrations import CURRENT_VERSION, install_phase_three, install_phase_two
 from .screening import JobInput, Screening, screen
 
 
@@ -78,6 +78,8 @@ class Store:
                 create_backup(self.path, f"pre-migration-v{version}")
             if version < 2:
                 install_phase_two(db)
+            if version < 3:
+                install_phase_three(db)
 
     def initialize_phase_one(self, db):
         db.execute("""CREATE TABLE jobs (

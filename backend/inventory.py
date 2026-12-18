@@ -62,6 +62,25 @@ class Fact(BaseModel):
     synthetic: bool
     status: State
     version: int
+    # A pending personal fact counts as reviewed once the owner trusts the master inventory (one confirmation).
+    trusted: bool = False
+
+
+TRUST_KEY = "inventory_trusted_at"
+
+
+def inventory_trusted(db) -> str | None:
+    row = db.execute("SELECT value FROM settings WHERE key = ?", (TRUST_KEY,)).fetchone()
+    return row["value"] if row else None
+
+
+def withheld(fact: Fact) -> bool:
+    return bool(getattr(fact.source, "withheld_from_matching", False))
+
+
+def usable(fact: Fact) -> bool:
+    """Approved individually, or pending in the trusted personal inventory. Rejected and withheld never count."""
+    return not withheld(fact) and (fact.status == "approved" or (fact.trusted and fact.status == "pending"))
 
 
 DEMO = [
@@ -81,13 +100,17 @@ DEMO = [
 ]
 
 
-def fact_row(row) -> Fact:
-    return Fact(source=FactSource.model_validate_json(row["source"]), synthetic=bool(row["synthetic"]),
+def fact_row(row, trusted: bool = False) -> Fact:
+    fact = Fact(source=FactSource.model_validate_json(row["source"]), synthetic=bool(row["synthetic"]),
                 status=row["status"], version=row["version"])
+    if trusted and not fact.synthetic and fact.status == "pending" and not withheld(fact):
+        fact.trusted = True
+    return fact
 
 
 def matching_facts(db, synthetic: bool) -> list[Fact]:
-    facts = (fact_row(row) for row in db.execute(
+    trusted = not synthetic and inventory_trusted(db) is not None
+    facts = (fact_row(row, trusted) for row in db.execute(
         "SELECT * FROM facts WHERE synthetic = ? AND status != 'rejected' ORDER BY id", (synthetic,)
     ))
     return [fact for fact in facts if not getattr(fact.source, "withheld_from_matching", False)
@@ -100,7 +123,8 @@ class Inventory:
 
     def list_facts(self) -> list[Fact]:
         with self.store.connect() as db:
-            return [fact_row(row) for row in db.execute("SELECT * FROM facts ORDER BY synthetic, recorded_at, id")]
+            trusted = inventory_trusted(db) is not None
+            return [fact_row(row, trusted) for row in db.execute("SELECT * FROM facts ORDER BY synthetic, recorded_at, id")]
 
     def ingest(self, sources: list[FactSource], synthetic: bool = False) -> int:
         added = 0
@@ -128,5 +152,5 @@ class Inventory:
             if fact.status != review.status:
                 db.execute("UPDATE facts SET status = ?, version = version + 1 WHERE id = ? AND synthetic = ?",
                            (review.status, fact_id, synthetic))
-                return fact.model_copy(update={"status": review.status, "version": fact.version + 1})
-            return fact
+            return fact_row(db.execute("SELECT * FROM facts WHERE id = ? AND synthetic = ?", (fact_id, synthetic)).fetchone(),
+                            inventory_trusted(db) is not None)

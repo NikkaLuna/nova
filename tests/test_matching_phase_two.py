@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from backend.backup import backup_root, list_backups, verify_backup
 from backend.budget import Budget, BudgetExceeded, periods
+from backend.migrations import CURRENT_VERSION
 from backend.evaluation import EvaluationUnavailable, Matching, MockAdapter
 from backend.evidence import verified_intervals
 from backend.inventory import Fact, FactSource, Inventory, Review
@@ -65,7 +66,7 @@ def test_migration_preserves_saved_state_and_copies_v1_database(tmp_path):
         assert backup.execute("PRAGMA user_version").fetchone() == (1,)
         assert backup.execute("SELECT state FROM jobs WHERE id='sample-1'").fetchone() == ("saved",)
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == CURRENT_VERSION
 
 
 def test_inventory_import_matches_automatically_and_preserves_scope(tmp_path):
@@ -76,8 +77,8 @@ def test_inventory_import_matches_automatically_and_preserves_scope(tmp_path):
         job = client.post("/api/jobs", json=posting().model_dump(mode="json")).json()
         endpoint = f"/api/jobs/{job['id']}/evaluation"
         assert client.get(endpoint).json() is None
-        assert client.post("/api/inventory/import", json=imported).json() == {"added": 1, "evaluated": 1}
-        assert client.post("/api/inventory/import", json=imported).json() == {"added": 0, "evaluated": 1}
+        assert client.post("/api/inventory/import", json=imported).json() == {"added": 1, "evaluated": 1, "profile_suggestions": 0}
+        assert client.post("/api/inventory/import", json=imported).json() == {"added": 0, "evaluated": 1, "profile_suggestions": 0}
         result = client.get(endpoint).json()
         assert result["placement"] == "worth_reviewing"
         assert result["provisional"] is True

@@ -3,12 +3,250 @@
 Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claude Code via CLAUDE.md). Read this first, then ARCHITECTURE.md. Update it at the end of every work session. Put the newest session first and keep older entries brief.
 
 ## Current state • December 18, 2026
-- Phases 1 and 2 are complete. Backup and restore has been pulled forward from Phase 6 and is complete and verified with temporary databases.
-- **Next step: Phase 3 (Word workflow)**, using prompt 3 in CODEX_PROMPTS.md with a synthetic template. It must add a schema migration step and register its tables in `backend/backup.py` `TABLES` (see ARCHITECTURE.md, "Database").
-- All of this session's changes are **uncommitted**, waiting for the owner's review. Last commit: `b631ec9` "Nova development checkpoint before switching to Claude Code".
-- The owner's live Nova was running on port 8765 during this session with the previous code. It must be restarted (Ctrl+C, then Start-Nova.ps1) to load the backup features. The live database is already schema 2, so the restart performs no migration and makes no automatic backup. **The owner should click Settings → Backups → Back up now after restarting** to create the first verified backup of real data.
+- Phases 1 and 2 are complete. **Phase 3 is implemented but NOT approved or complete.** The owner committed it on Dec 18 as a recovery checkpoint (local branch `phase-3-checkpoint`, not pushed). The streamlined one-click workflow, live-test fixes and spare-room bullets are described in the sessions below.
+- **Unresolved, blocking Phase 3 approval: excessive white space on page two of generated résumés.** The owner still sees too much empty space below Education in the live Cohere Health résumé.
+  - The latest fix (`use_space()`, up to two extra bullets) reduced the measured gap on a copy from about 68 pt to about 32 pt.
+  - The owner has not confirmed the result in the live app. Additions are limited by what fits without a third page or a stranded title, and by the relevance floor.
+  - Possible next steps (need owner direction):
+    - allow more than two additions
+    - lower the relevance floor
+    - prefer page-two sections for additions
+    - apply the approved page-two spacing at a higher fill threshold (currently only below 60% fill)
+    - choose shorter bullets that fit the remaining gap
+  - Template fonts and margins must not change.
+- **Next step: resolve the page-two white space with the owner, then get Phase 3 approved.** Do not start Phase 4 (Discovery) until the owner approves Phase 3.
+- The schema is **version 3** and the streamlined redesign adds no schema change (its settings use the existing `settings` table). The owner's live Nova on port 8765 still ran phase-2 code at the end of the session. On restart (Ctrl+C, Setup-Nova.ps1 once for python-docx, then Start-Nova.ps1), Nova makes a verified `pre-migration-v2` backup, documents folder included, and then upgrades. This was rehearsed on a copy of the latest verified backup.
+- The owner's remaining step is in the app. The first **Generate résumé** click shows the one-time setup: choose the template, glance at the prefilled profile, keep "trusted inventory" ticked, then click Confirm.
 
 ## Session log
+
+### 2026-12-18 · Claude Code · Use spare room on page two (owner request)
+The owner saw spare room below Education on the Cohere Health résumé. Fitting stopped as soon as Word verified two pages; it only added content when the résumé came out at one page.
+
+**Completed**
+- **`tailoring.use_space()`**, run after two pages are verified and before the spacing pass. It is described in ARCHITECTURE.md step 4: up to two relevant, distinct inventory bullets, each kept only if Word still counts two pages and no title is newly stranded. Groups that can't take another bullet are set aside so others can be tried, with at most four extra measurements. Notes record every addition and refusal.
+- **`stranded_titles()`** detects a heading or role/project title at the bottom of a page with its content on the next.
+- **Near-copies:** `draft_resume()` now skips facts that share 80% or more of their words with a bullet already chosen. A test found the draft could otherwise repeat near-identical inventory entries.
+- **Word safety:** `tools/Measure-WordDocument.ps1` quits Word only if that instance has no other documents open, so a Word window the owner is using is never closed.
+- **Docs:** ARCHITECTURE (step 4 and a decision row), TESTING, STATUS, and this file.
+
+**Tests (real results)**
+- pytest: 114 passed. Vitest: 9 passed. Build passed. Playwright: 8/8.
+- **Real Word on copies of the owner's template and inventory with the actual Cohere Health posting**, using Word's own layout data (no PDF renderer is installed):
+  - Before: page one ends just before the second engagement; 68 pt (about 5 lines) empty below Education.
+  - After: one applied-AI bullet was added to the first engagement (page one) and one relevant bullet to the second engagement (page two). A second applied-AI bullet was refused because it would have made a third page.
+  - Still 2 pages verified; page two still starts at the second engagement's title; 32 pt (about 2 lines) remain, too little for another bullet.
+- Generation now takes about 45 s instead of about 17 s, because of the extra Word measurements.
+- Only the owner's own Word windows remained open afterwards.
+
+**Open issues**
+- The added bullets are chosen by local ranking, so the owner should glance at them. OpenAI tailoring, once turned on, chooses the main bullets, and spare-room additions are still chosen locally.
+
+### 2026-12-18 · Claude Code · Live-test fixes: cover letter quality and résumé download
+The owner tested the live workflow and reported two problems. The local cover letter read like disconnected résumé bullets and appeared to end at "Sincerely," with no name. The Cohere Health résumé had no Download DOCX button.
+
+**Root causes (traced through the running app's read-only API, then reproduced on copies)**
+- **Résumé:** the document was created at 12:32 in the earlier step-by-step flow (drafted and page-checked, never approved), so it had no Word file. The streamlined screen displayed existing documents without finishing them, so there was no download and no explanation. Replaying its export with the same template, profile and content passed every check.
+- **Lost reasons:** export failures were also shown once and not stored.
+- **Letter:** the local draft pasted the top three facts as separate paragraphs. Ranking used only the fixed technology vocabulary, so applied-AI facts worded as "LLM" or "email automation" scored zero for an AI Engineer posting. The DOCX was signed; the on-screen preview omitted the signature.
+
+**Completed**
+- **Finishing documents:**
+  - `Documents.finish()` and `POST /api/documents/{id}/finish`; the screen auto-finishes a document that has no Word file.
+  - Export failures are stored in `page_check.export_error` and listed as "The Word file was not saved: …" with a **Try again** button.
+  - The Documents list shows **Download DOCX** (labelled per kind) or **Finish and download**.
+- **Ranking:** `lexical_scores()`/`fact_scores()` add posting-stressed word overlap with an AI-term expansion. This is used for résumé bullet ranking, fitting and letters.
+- **Local letter:** `draft_cover_letter()` builds a company greeting, an opening with supported posting requirements, the two best-fitting roles (with a title-match bonus) written as first-person prose (`first_person()`, `section_roles()`), a closing and a signature. Confirmed profile labels are allowed in letter validation.
+- **OpenAI letter:** `OpenAIDrafting.write_letter()` is the full-letter pass described in ARCHITECTURE.md (placeholders for employer and client names, per-paragraph validation, local fallback). `generate()` sets the origin from the lines actually used.
+- **Preview:** ends with "Sincerely," and the name.
+- **Docs:** ARCHITECTURE (flow steps 3 and 6, ranking, 2 decision rows), README, TESTING, STATUS, and this file.
+
+**Tests (real results)**
+- pytest: 112 passed. Vitest: 9 passed. Build passed. Playwright: 8/8, including both downloads for one job and an unfinished résumé finishing when opened.
+- **Real Word, on copies of the owner's template, inventory and credentials with the actual Cohere Health posting:**
+  - An earlier-flow résumé (drafted and checked, never exported) finished in 15 s at 2 pages.
+  - The cover letter was ready in 6 s at 1 page, opening with the role, leading with the owner's most relevant applied-AI role and its AI automation platform work, and signed with the owner's name.
+  - Both DOCX files downloaded. No Word process was left running.
+
+**Open issues**
+- The local letter is serviceable but formulaic, and word-overlap ranking can still be fooled by homonyms (for example "models"). The OpenAI letter is the quality path and is tested only with fakes; no live request has been made.
+- The owner's live résumé finishes automatically the next time it is opened after restarting Nova with this code.
+
+### 2026-12-18 · Claude Code · Phase 3 streamlined workflow (owner request)
+The owner found the first Phase 3 workflow too cumbersome: individual fact, field and bullet approvals, and manual check and approve steps. They asked for: find → score → save → Generate → review and download, with the same safeguards.
+
+**Completed**
+- **Trusted inventory** (`inventory.py`):
+  - Setting `inventory_trusted_at`; `Fact.trusted`, `usable()`, `withheld()`.
+  - Trusted pending personal facts count as reviewed for documents and for match evidence (`evidence.py`).
+  - The evaluation fingerprint adds a marker only for trusted facts, so existing scores stay valid until trust is turned on, and changing trust re-evaluates saved jobs.
+  - Individual review states are never rewritten; rejected and withheld facts never count.
+- **Profile** (`profile.py`):
+  - `Profile.confirm()` approves every pending item that is used (excluded items stay pending).
+  - The owner's edit keeps an item approved (it was previously reset to pending).
+  - `used()` and `INCLUDABLE` helpers.
+- **Documents** (`documents.py`):
+  - `setup()` reports readiness, steps, missing essentials, single-valued conflicts, alternate wording, a profile summary, inventory counts, drafting status and Word availability.
+  - `confirm_setup()` handles the template, profile and trust together; `update_settings()` handles the OpenAI and trust switches.
+  - `generate()` drafts from usable facts, uses OpenAI `tailor()`/`draft()` when enabled (local fallback on any failure or budget limit), then `finalize()`. `finalize()` fits in Word in place, records ATS, and exports automatically unless a factual blocker remains.
+  - `edit()` and `regenerate()`.
+  - `DocumentView` gained `status`, `download_revision`, `labels`, `preview` and `job`.
+  - `approve()` shares `_write_export()` with the automatic path.
+  - The manual create/check/approve/draft API is kept.
+- **OpenAI** (`openai_drafting.py`):
+  - Turned on from Settings (or the old env var), and it also needs the key and package. `drafting_status()` reports chosen, key and package.
+  - New `tailor()`: the model chooses and words bullets from anonymised per-group pools of locally ranked facts. Lines are validated; cross-group citations and reused facts are rejected; shortfalls are filled with exact-fact bullets.
+  - Prompts now explicitly preserve seniority and accomplishments.
+  - A shared `_call()` handles reservation and settlement.
+- **Tailoring** (`tailoring.py`): blockers point to one action ("Confirm your résumé profile", "trust your master inventory"), and fitting removes the owner's own lines last. Word-unavailable notes no longer mention approval.
+- **API** (`main.py`):
+  - `GET/POST /api/documents/setup`, `PUT /api/documents/settings`, `POST /api/profile/confirm`
+  - `POST /api/jobs/{id}/documents/{kind}/generate`, `PUT /api/documents/{id}/edit`, `POST /api/documents/{id}/regenerate`
+  - `GET /api/documents?job_id=`
+- **UI** (`documents.tsx` rewritten; `main.tsx`, `job-dialogs.tsx`, `styles.css`):
+  - The job dialog has **Generate résumé** and **Generate cover letter**.
+  - The document screen shows a status badge, a one-line status, Download DOCX, Edit and Regenerate, clarifications only when needed, a paper-style preview, and a collapsed "Evidence and checks" section (notes, page check, ATS, per-line evidence, versions).
+  - The first-run setup panel takes one confirmation.
+  - Documents lists generated documents and saved jobs.
+  - Settings has a "Résumés and cover letters" section (OpenAI switch, trust switch, status, profile editor, template manager).
+  - Fixed a routing bug: moving between two document addresses while on Documents now re-renders.
+- **Docs:** ARCHITECTURE (data flow, components, OpenAI, 6 decision rows, 2 superseded), README (new Generate section), TESTING, UI_DESIGN, DEVELOPMENT_PLAN, STATUS.
+
+**Files**
+- New: tests/test_streamlined_documents.py
+- Modified:
+  - backend/inventory.py, evidence.py, evaluation.py, profile.py, tailoring.py, openai_drafting.py, documents.py, main.py
+  - frontend/src/documents.tsx, documents.test.ts, main.tsx, job-dialogs.tsx, styles.css
+  - frontend/browser/dashboard.spec.ts
+  - tests/test_documents.py (edits keep confirmation; new blocker wording)
+  - the docs above
+
+**Tests (real results)**
+- pytest: 107 passed, including 7 streamlined tests, with the existing AnyIO warning.
+- Vitest: 9 passed. Build passed.
+- Playwright: 8/8 in Edge with Word off. All earlier flows pass unchanged, and the new end-to-end flow passes.
+
+**Real-device check.** This ran on copies of the owner's Cohere Health résumé, master inventory and credential files in a temporary folder, with real Word.
+- Before setup: no missing essentials, no conflicts, 5 details with alternate wording, 26 profile items and 128 usable facts behind one confirmation.
+- After confirming: the résumé was **ready in 17 s**, verified at 2 pages (fill 0.886), with 7 of 8 posting keywords and no issues.
+- The cover letter was ready in 6 s and verified at 1 page.
+- No Word process was left running. The live database was untouched.
+
+**Open issues**
+- No live OpenAI request was made; tailoring is tested with fakes only.
+- Trust covers the whole personal inventory, because facts don't record their source file. Per-file trust would need a source field on import.
+- The page count is a notice rather than a blocker when Word is unavailable.
+- Carried over: the extraction reservation issue, and DOCX-only output.
+
+**Next step:** resolve the remaining page-two white space (see Current state), then ask the owner to approve Phase 3.
+
+### 2026-12-18 · Claude Code · Phase 3 Word workflow
+**Owner decisions:**
+- Drafting is local and evidence-based by default, with opt-in OpenAI wording.
+- Profile details are prefilled from existing files (templates, master inventory, credential JSON) for review. The owner enters only what is missing or ambiguous, and can both import and edit in the app.
+
+**Completed**
+- **Schema v3** (`install_phase_three`): `profile_items`, `templates`, `documents`, `document_revisions`, `document_facts`. Registered in `backup.py` `TABLES[3]`.
+- **Backups, format 2:**
+  - The `<db>-documents` folder (template copies and exports) is copied into every backup with per-file SHA-256.
+  - Verification checks every file, the exact file set, and that every template and export the database links to is present with a matching checksum.
+  - Restore swaps the documents folder as well. Format-1 backups still verify and restore.
+- **`profile.py`:**
+  - Profile items in 9 kinds, each pending, approved or rejected. Editing resets an item to pending and bumps its version.
+  - Importers: template paragraphs, master-inventory Markdown (Employment and Education), Nova profile JSON, and Open Badges JSON.
+  - Matching entities merge, keeping alternate wording as sources. Template wording wins as primary.
+  - Engagements and projects map to inventory sections by distinctive words.
+  - Items that are not in the template default to `include: false`.
+- **`word_template.py`:**
+  - Structure analysis by paragraph role. Tables are refused; text boxes, images and header or footer text produce warnings.
+  - Rendering clones template paragraph XML: unchanged lines are copied exactly, and edited lines reuse the prototype's lead and body runs, links and contact segments.
+  - Inserts Technical Skills to the WORD_TEMPLATE.md spec.
+  - The approved page-two spacing pass.
+  - `check_export` blocks leftover template text, hidden text, text boxes, comments, tracked changes, placeholders and unapproved or mismatched links.
+- **`tailoring.py`:**
+  - Deterministic drafting: bullets are exact fact text, ranked by posting keywords.
+  - `validate_line`: cited facts must exist; numbers and technologies must appear in the cited evidence or in approved skills.
+  - Blocking issues; two-page fitting by bullet selection only (minimums: 2 per engagement or position, 1 per project); the ATS report; the cover letter (1 page).
+- **`word_pages.py` and `tools/Measure-WordDocument.ps1`:** real page counts from a hidden Word instance through PowerShell COM. It closes only its own instance, and `NOVA_WORD_CHECK=0` disables it. Without Word, the page status is `unverified` and approval requires the owner's explicit confirmation.
+- **`openai_drafting.py`:**
+  - Opt-in with `NOVA_ENABLE_OPENAI_DRAFTING=1` plus a key.
+  - Sends only the posting and cited fact text.
+  - Reserves a cost bound through the shared budget. A failed call keeps the reservation; a completed call is reconciled.
+  - Every proposal is validated, and rejected ones keep the local wording.
+- **`documents.py` and API:**
+  - Endpoints: `/api/profile` (list, add, import, edit, review), `/api/templates` (import, confirm), `/api/drafting`, `/api/documents`, `/api/jobs/{id}/documents`, `/api/documents/{id}` (get, revise, draft, check, approve, download).
+  - Templates are stored write-once by SHA-256.
+  - Exports are write-once `.docx` files with their checksum stored and verified on download.
+  - Sample jobs cannot be tailored.
+  - Inventory Markdown import now also merges profile suggestions.
+- **UI:**
+  - A Documents page with tabs: Tailored documents, Résumé profile, Template.
+  - The review shows template text beside the proposal with a word diff, the cited fact and inline **Approve fact**, line edits, candidate bullets, page and ATS results, the optional OpenAI button, approve and download, and revision history.
+  - Job dialogs gained Tailor résumé and Cover letter links.
+- **Scripts and docs:**
+  - Start-Nova.ps1 checks for phase 3. Test-Nova.ps1 reports the documents folder, Word availability and drafting status.
+  - `.gitignore` now excludes `*.docx`, `*.dotx`, `*.pdf` and `*-documents/`.
+  - Updated: README, ARCHITECTURE (components, flow, schema, backups, OpenAI, 6 decision rows), TESTING, DATABASE_SCHEMA, DEVELOPMENT_PLAN, WORD_TEMPLATE (implementation notes), CODEX_PROMPTS.
+
+**Files**
+- New:
+  - backend/profile.py
+  - backend/word_template.py
+  - backend/word_pages.py
+  - backend/tailoring.py
+  - backend/openai_drafting.py
+  - backend/documents.py
+  - tools/Measure-WordDocument.ps1
+  - frontend/src/documents.tsx
+  - frontend/src/documents.test.ts
+  - tests/word_fixtures.py
+  - tests/test_documents.py
+- Modified:
+  - requirements.txt (python-docx 1.1.2)
+  - backend/migrations.py
+  - backend/store.py
+  - backend/backup.py
+  - backend/main.py
+  - frontend/src/main.tsx
+  - frontend/src/job-dialogs.tsx
+  - frontend/src/styles.css
+  - frontend/playwright.config.ts
+  - frontend/browser/dashboard.spec.ts
+  - Start-Nova.ps1
+  - Test-Nova.ps1
+  - .gitignore
+  - tests/test_api.py, test_backup.py, test_matching_phase_two.py, test_inventory_markdown.py (phase 3, schema 3, the `profile_suggestions` key)
+  - the docs above
+
+**Tests (real results)**
+- pytest: 100 passed, including 14 Phase 3 tests, with the existing AnyIO warning.
+- Vitest: 8 passed. The build passed.
+- Playwright: 8 passed in Edge with Word checks off, including the full tailor → approve → export → download flow.
+
+**Real-device checks.** These ran on copies in a temporary folder; the owner's files and live database were untouched.
+- Analysis of the owner's résumé files:
+  - The Desktop résumé (no bullets) is refused, as WORD_TEMPLATE.md expects for the skills example.
+  - The Cohere Health and 1-27-26 résumés analyze cleanly.
+- Real Word measured the Cohere résumé at 2 pages, with page two starting at the second engagement.
+- An end-to-end run with the real template and inventory copies:
+  - The check took about 16 s and verified 2 pages.
+  - The export passed every check.
+  - A PDF visual inspection showed bullets, rules, mixed bold and italic, and links preserved.
+  - The cover letter verified at 1 page.
+- The v2→v3 migration rehearsal on a backup copy preserved all record counts and produced a verified pre-migration backup.
+- No Word process was left running.
+
+**Open issues**
+- No live OpenAI drafting request was made; that path is tested with fakes only.
+- The owner's 45-paragraph master named in WORD_TEMPLATE.md was not found under that name. The owner picks the template file.
+- Prefill surfaced discrepancies for the owner to resolve in the profile, each shown as a separate pending item:
+  - the Spark badge name
+  - the FAST certification
+  - the Amazon position
+- Carried over: the `openai_extraction.py` reservation is left open after a successful call that returns no usage data (drafting handles this case correctly).
+- PDF export is not implemented (DOCX only).
+
+**Next step:** after the owner restarts Nova and reviews the Phase 3 changes, start Phase 4 (Discovery).
 
 ### 2026-12-18 · Claude Code · Shared workflow and backup/restore
 **Completed**

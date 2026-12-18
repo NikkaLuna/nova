@@ -65,7 +65,7 @@ def test_url_only_and_paste_completion(tmp_path):
 
 def test_input_validation_and_health(tmp_path):
     with TestClient(create_app(tmp_path / "nova.sqlite3")) as client:
-        assert client.get("/api/health").json() == {"app": "Nova", "phase": 2, "mode": "offline"}
+        assert client.get("/api/health").json() == {"app": "Nova", "phase": 3, "mode": "offline"}
         for bad in ({}, {"url": "javascript:alert(1)"},
                     {"description": "Posting", "salary_min": 10000, "salary_max": 10}):
             assert client.post("/api/jobs", json=bad).status_code == 422

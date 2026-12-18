@@ -1,0 +1,399 @@
+"""One-click résumé and cover letter generation: one-time setup, trusted inventory, automatic checks and export."""
+import base64
+import sqlite3
+from contextlib import closing
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.budget import Budget
+from backend.documents import DocumentSettings, Documents, Revise, SetupConfirm
+from backend.evaluation import Matching
+from backend.inventory import Inventory, Review, matching_facts
+from backend.main import create_app
+from backend.openai_drafting import OpenAIDrafting, Proposal, ProposedLine
+from backend.profile import ItemValue, NewItem
+from backend.store import Store
+from tests.test_documents import FakeClient, job_input
+from tests.word_fixtures import INVENTORY_MD, PORTFOLIO, FakeRenderer, facts, template_bytes
+
+
+def fresh(tmp_path, renderer=None):
+    store = Store(tmp_path / "nova.sqlite3")
+    store.initialize()
+    Inventory(store).ingest(facts())
+    docs = Documents(store, Budget(store), renderer=renderer if renderer is not None else FakeRenderer(usable=330.0))
+    info, _ = docs.import_template("synthetic-template.docx", template_bytes())
+    for skill in ("Python", "SQL", "LangChain"):
+        docs.profile.add(NewItem(kind="skill", value=ItemValue(text=skill)))
+    job = store.add(job_input())
+    return store, docs, job, info
+
+
+def ready(tmp_path, renderer=None):
+    store, docs, job, info = fresh(tmp_path, renderer)
+    docs.confirm_setup(SetupConfirm(template_id=info.id, profile=True, inventory=True))
+    return store, docs, job, info
+
+
+def test_one_time_setup_replaces_individual_approvals(tmp_path):
+    store, docs, job, info = fresh(tmp_path)
+    state = docs.setup()
+    assert state["ready"] is False
+    assert state["steps"] == {"template": False, "profile": False, "inventory": False}
+    assert state["template"]["id"] == info.id and state["inventory"] == {
+        "facts": 10, "usable": 0, "trusted_at": None, "sections": 3}
+    with pytest.raises(ValueError, match="one-time"):
+        docs.generate(job.id, "resume")
+
+    state = docs.confirm_setup(SetupConfirm(template_id=info.id, profile=True, inventory=True))
+    assert state["ready"] is True and state["inventory"]["usable"] == 10 and state["profile_pending"] == 0
+    # Trust does not rewrite individual review states; rejected and withheld facts never become usable.
+    inventory = Inventory(store)
+    assert {fact.status for fact in inventory.list_facts()} == {"pending"}
+    assert all(fact.trusted for fact in inventory.list_facts())
+    inventory.review("H-4", False, Review(status="rejected", version=1))
+    assert docs.setup()["inventory"]["usable"] == 9
+    # Differing wording from another source is shown, not asked about; a newly found item asks once.
+    docs.profile.add(NewItem(kind="contact", value=ItemValue(text="Second contact line")))
+    state = docs.setup()
+    assert state["ready"] is True and any("Second contact line" in entry["others"] for entry in state["alternates"])
+    docs.profile.add(NewItem(kind="position", value=ItemValue(text="Lead Engineer | New Fixture Co", employer="New Fixture Co",
+                                                              title="Lead Engineer")))
+    state = docs.setup()
+    assert state["ready"] is False and state["profile_pending"] == 1 and state["steps"]["profile"] is False
+    assert docs.confirm_setup(SetupConfirm(profile=True))["ready"] is True
+
+
+def test_generate_produces_a_finished_verified_resume_without_approvals(tmp_path):
+    store, docs, job, _ = ready(tmp_path)
+    view = docs.generate(job.id, "resume")
+    assert view.status == "ready" and view.exported and view.issues == []
+    assert view.page_check["status"] == "verified" and view.page_check["pages"] == 2
+    assert view.ats["covered"] and view.download_revision == view.revision
+    texts = {fact.id: fact.text for fact in facts()}
+    bullets = [line for group in view.content["groups"] for line in group["bullets"]]
+    assert bullets and all(line["text"] == texts[line["fact_ids"][0]] for line in bullets)
+    assert view.preview[0] == {"role": "name", "text": "TAYLOR SAMPLE"}
+    assert any(entry["role"] == "bullet" and entry["text"] == bullets[0]["text"] for entry in view.preview)
+    assert view.job == {"title": "Applied AI Engineer", "company": "Fixture Health"}
+    # Saved against the job, with evidence traceability recorded internally.
+    assert [entry["id"] for entry in docs.summaries(job.id)] == [view.id]
+    with closing(sqlite3.connect(store.path)) as db:
+        cited = {row[0] for row in db.execute("SELECT fact_id FROM document_facts")}
+    assert cited == {fact_id for line in bullets for fact_id in line["fact_ids"]}
+    path, filename = docs.export_file(view.id)
+    assert path.read_bytes()[:2] == b"PK" and filename == "fixture-health-Resume.docx"
+
+
+def test_edit_and_regenerate_finish_automatically_and_unsupported_claims_ask_first(tmp_path):
+    _, docs, job, _ = ready(tmp_path)
+    view = docs.generate(job.id, "resume")
+    content = view.content
+    line = next(line for line in content["groups"][0]["bullets"] if line["fact_ids"] == ["H-1"])
+    line["text"], line["origin"] = "Built Python APIs syncing 99 fictional warehouses.", "owner"
+    attention = docs.edit(view.id, Revise(revision=view.revision, content=content))
+    assert attention.status == "needs_attention" and not attention.exported
+    assert any("numbers not in its evidence (99)" in issue for issue in attention.issues)
+    assert attention.download_revision == view.revision          # The last finished version stays downloadable.
+
+    content = attention.content
+    line = next(line for line in content["groups"][0]["bullets"] if line["fact_ids"] == ["H-1"])
+    line["text"] = "Built Python APIs that kept 12 fictional warehouses in sync."
+    fixed = docs.edit(attention.id, Revise(revision=attention.revision, content=content))
+    assert fixed.status == "ready" and fixed.exported and fixed.download_revision == fixed.revision
+    assert any(line["origin"] == "owner" for group in fixed.content["groups"] for line in group["bullets"])
+
+    again = docs.regenerate(fixed.id)
+    assert again.status == "ready" and again.revision > fixed.revision and again.id == view.id
+
+
+def test_cover_letter_and_missing_word_still_finish(tmp_path):
+    _, docs, job, _ = ready(tmp_path, renderer=FakeRenderer(available=False))
+    letter = docs.generate(job.id, "cover_letter")
+    assert letter.status == "ready" and letter.exported
+    assert letter.page_check["status"] == "unverified" and "Word" in letter.page_check["notes"][0]
+    assert letter.preview[0]["role"] == "name" and any("Fixture Health" in entry["text"] for entry in letter.preview)
+    resume = docs.generate(job.id, "resume")
+    assert resume.status == "ready" and resume.page_check["status"] == "unverified"
+
+
+def test_trusting_the_inventory_refreshes_match_evidence_only_when_turned_on(tmp_path):
+    store, docs, job, _ = fresh(tmp_path)
+    matching = Matching(store)
+    with store.connect() as db:
+        before = matching.fingerprint(job, matching_facts(db, False))
+        assert not any(fact.trusted for fact in matching_facts(db, False))
+    refreshed = []
+    docs.on_trust = lambda: refreshed.append(True)
+    docs.update_settings(DocumentSettings(trust_inventory=True))
+    with store.connect() as db:
+        trusted = matching_facts(db, False)
+        assert all(fact.trusted for fact in trusted) and matching.fingerprint(job, trusted) != before
+    docs.update_settings(DocumentSettings(trust_inventory=True))     # Unchanged: no second refresh.
+    docs.update_settings(DocumentSettings(trust_inventory=False))
+    with store.connect() as db:
+        assert matching.fingerprint(job, matching_facts(db, False)) == before
+    assert refreshed == [True, True]
+
+
+def tailor_reply(kwargs):
+    import json
+    payload = json.loads(kwargs["input"])
+    first = payload["groups"][0]
+    pool = [fact["id"] for fact in first["pool"]]
+    return Proposal(lines=[
+        ProposedLine(target="summary", text="Engineer building Python APIs and LangChain workflows.", fact_ids=["H-1"],
+                     rationale="Posting focus"),
+        ProposedLine(target=first["group"], text="Built Python APIs keeping 12 fictional warehouses in sync.",
+                     fact_ids=["H-1"], rationale="Python APIs"),
+        ProposedLine(target=first["group"], text="Boosted revenue 300% with Kubernetes.", fact_ids=[pool[1]],
+                     rationale="Invented"),
+        ProposedLine(target=first["group"], text="Used Cedar facts.", fact_ids=["C-1"], rationale="Wrong group"),
+    ])
+
+
+def test_openai_tailoring_is_a_setting_validates_every_line_and_falls_back(tmp_path, monkeypatch):
+    store, docs, job, _ = ready(tmp_path)
+    monkeypatch.delenv("NOVA_ENABLE_OPENAI_DRAFTING", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-real")
+    assert docs.setup()["drafting"]["enabled"] is False                # Off until the owner turns it on.
+    client = FakeClient(tailor_reply)
+    docs.drafter = OpenAIDrafting(docs.drafter.budget, client_factory=lambda: client)
+    state = docs.update_settings(DocumentSettings(openai=True))
+    assert state["drafting"]["enabled"] is True
+
+    view = docs.generate(job.id, "resume")
+    assert view.origin == "openai" and view.status == "ready"
+    harbor = view.content["groups"][0]
+    assert harbor["bullets"][0] == {**harbor["bullets"][0], "text": "Built Python APIs keeping 12 fictional warehouses "
+                                    "in sync.", "fact_ids": ["H-1"], "origin": "openai"}
+    # The invented metric and the out-of-group citation were rejected; local exact-fact bullets filled the slots.
+    # Three tailored slots, plus any bullet added afterwards to use spare room on page two.
+    assert len([line for line in harbor["bullets"] if "remaining space" not in line["rationale"]]) == 3
+    assert not any("300" in line["text"] for line in harbor["bullets"])
+    assert all(line["fact_ids"][0].startswith("H-") for line in harbor["bullets"])
+    assert view.content["summary"]["origin"] == "openai"
+    assert any("rejected" in note for note in view.content["notes"])
+    request = client.calls[0]["input"]
+    assert "TAYLOR" not in request and "taylor@example.com" not in request and PORTFOLIO not in request
+    assert "Harbor Demo" not in request                                  # Section labels stay local.
+    with store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM usage WHERE feature = 'document_drafting' AND actual_cents IS NOT NULL"
+                          ).fetchone()[0] == 1
+
+    # A failed provider call falls back to local drafting and still finishes the résumé.
+    class Broken(FakeClient):
+        def parse(self, **kwargs):
+            raise RuntimeError("network down")
+    docs.drafter = OpenAIDrafting(docs.drafter.budget, client_factory=lambda: Broken(tailor_reply))
+    fallback = docs.regenerate(view.id)
+    assert fallback.origin == "local" and fallback.status == "ready"
+    assert "skipped" in fallback.content["notes"][0]
+    # Exhausted budget: no provider call, local result.
+    blocked = FakeClient(tailor_reply)
+    docs.drafter = OpenAIDrafting(docs.drafter.budget, client_factory=lambda: blocked)
+    monkeypatch.setattr("backend.budget.DAY_CAP", 0)
+    assert docs.regenerate(view.id).origin == "local" and blocked.calls == []
+
+
+def test_streamlined_api_flow(tmp_path):
+    with TestClient(create_app(tmp_path / "nova.sqlite3", renderer=FakeRenderer(usable=330.0))) as client:
+        assert client.get("/api/documents/setup").json()["ready"] is False
+        upload = {"filename": "template.docx", "content_base64": base64.b64encode(template_bytes()).decode()}
+        template_id = client.post("/api/templates", json=upload).json()["template"]["id"]
+        client.post("/api/inventory/import", json={"markdown": INVENTORY_MD})
+        client.post("/api/inventory/import", json={"schema_version": "2.1", "facts": [
+            fact.model_dump(mode="json") for fact in facts()]})
+        job = client.post("/api/jobs", json=job_input().model_dump(mode="json")).json()
+        assert client.post(f"/api/jobs/{job['id']}/documents/resume/generate").status_code == 409
+        state = client.post("/api/documents/setup", json={"template_id": template_id, "profile": True,
+                                                          "inventory": True}).json()
+        assert state["ready"] is True, state
+        document = client.post(f"/api/jobs/{job['id']}/documents/resume/generate").json()
+        assert document["status"] == "ready", document["issues"]
+        download = client.get(f"/api/documents/{document['id']}/download")
+        assert download.status_code == 200 and download.content[:2] == b"PK"
+        content = document["content"]
+        content["summary"]["text"] += " Focused on reliable delivery."
+        content["summary"]["origin"] = "owner"
+        edited = client.put(f"/api/documents/{document['id']}/edit",
+                            json={"revision": document["revision"], "content": content}).json()
+        assert edited["status"] == "ready" and edited["revision"] > document["revision"]
+        regenerated = client.post(f"/api/documents/{document['id']}/regenerate").json()
+        assert regenerated["status"] == "ready"
+        assert [entry["id"] for entry in client.get(f"/api/documents?job_id={job['id']}").json()] == [document["id"]]
+        assert client.put("/api/documents/settings", json={"openai": True}).json()["drafting"]["chosen"] is True
+        letter = client.post(f"/api/jobs/{job['id']}/documents/cover_letter/generate").json()
+        assert letter["status"] == "ready"
+
+
+def test_unfinished_document_from_the_earlier_flow_finishes_and_downloads(tmp_path):
+    store, docs, job, _ = ready(tmp_path)
+    legacy = docs.check(docs.create(job.id, "resume").id)          # Drafted and checked, never approved.
+    assert legacy.status == "draft" and not legacy.exported and legacy.download_revision is None
+    assert docs.summaries(job.id)[0]["download_revision"] is None
+    finished = docs.finish(legacy.id)
+    assert finished.status == "ready" and finished.exported and finished.download_revision == finished.revision
+    assert docs.export_file(finished.id)[0].read_bytes()[:2] == b"PK"
+    assert docs.summaries(job.id)[0]["download_revision"] == finished.revision
+    assert docs.finish(legacy.id).revision == finished.revision      # Finishing twice changes nothing.
+
+
+def test_export_failure_reason_is_kept_until_retry(tmp_path, monkeypatch):
+    _, docs, job, _ = ready(tmp_path)
+    monkeypatch.setattr("backend.documents.check_export", lambda *_: ["A paragraph contains hidden text."])
+    failed = docs.generate(job.id, "resume")
+    assert failed.status == "needs_attention" and not failed.exported
+    reason = next(issue for issue in failed.issues if "Word file was not saved" in issue)
+    assert "hidden text" in reason and reason in docs.get(failed.id).issues      # Still shown after reloading.
+    monkeypatch.undo()
+    retried = docs.finish(failed.id)
+    assert retried.status == "ready" and retried.exported and not any("not saved" in issue for issue in retried.issues)
+
+
+def test_local_cover_letter_reads_as_connected_prose_and_is_signed(tmp_path):
+    _, docs, job, _ = ready(tmp_path)
+    letter = docs.generate(job.id, "cover_letter")
+    paragraphs = [line["text"] for line in letter.content["paragraphs"]]
+    assert letter.content["greeting"] == "Dear Fixture Health Hiring Team,"
+    assert paragraphs[0].startswith("I am writing to apply for the Applied AI Engineer position at Fixture Health.")
+    assert paragraphs[1].startswith("At Harbor Demo, I ") and " I also " in paragraphs[1]
+    assert all(" i " not in text for text in paragraphs)
+    assert paragraphs[-1].startswith("I would welcome the chance")
+    assert [entry["text"] for entry in letter.preview[-2:]] == ["Sincerely,", "Taylor Sample"]
+    from backend.word_template import load
+    path, _ = docs.export_file(letter.id)
+    texts = [paragraph.text for paragraph in load(path.read_bytes()).paragraphs if paragraph.text.strip()]
+    assert texts[-2:] == ["Sincerely,", "Taylor Sample"]
+
+
+def letter_reply(paragraphs):
+    def reply(kwargs):
+        return Proposal(lines=[ProposedLine(target="paragraph", text=text, fact_ids=ids, rationale="")
+                               for text, ids in paragraphs(kwargs)])
+    return reply
+
+
+def test_openai_writes_a_full_letter_with_placeholders_and_falls_back_safely(tmp_path, monkeypatch):
+    import json
+    _, docs, job, _ = ready(tmp_path)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-real")
+    docs.update_settings(DocumentSettings(openai=True))
+
+    def good(kwargs):
+        facts = json.loads(kwargs["input"])["facts"]
+        harbor = next(fact["employer_or_client"] for fact in facts if fact["id"] == "H-1")
+        return [("I am applying for the Applied AI Engineer role at Fixture Health because my recent work matches "
+                 "its focus on Python and LangChain.", ["H-1", "H-2"]),
+                (f"At {harbor}, I built Python APIs that synced 12 fictional warehouses, then wrote LangChain workflows "
+                 "that automated synthetic documents end to end.", ["H-1", "H-2"]),
+                ("I would value a conversation about how this experience could help your team.", [])]
+    client = FakeClient(letter_reply(good))
+    docs.drafter = OpenAIDrafting(docs.drafter.budget, client_factory=lambda: client)
+    letter = docs.generate(job.id, "cover_letter")
+    assert letter.origin == "openai" and letter.status == "ready"
+    assert letter.content["paragraphs"][1]["text"].startswith("At Harbor Demo, I built Python APIs")
+    request = client.calls[0]["input"]
+    assert "Harbor Demo" not in request and "{{A}}" in request and "TAYLOR" not in request and PORTFOLIO not in request
+    assert "OpenAI wrote the letter" in letter.content["notes"][0]
+
+    def invented(_kwargs):
+        return [("With 15 years of Kubernetes leadership, I am a strong fit.", []),
+                ("I built Python APIs that synced 12 fictional warehouses.", ["H-1"]),
+                ("Thank you for considering my application.", [])]
+    docs.drafter = OpenAIDrafting(docs.drafter.budget, client_factory=lambda: FakeClient(letter_reply(invented)))
+    fallback = docs.regenerate(letter.id)
+    assert fallback.origin == "local" and fallback.status == "ready"
+    assert "Kept Nova's own letter" in fallback.content["notes"][0]
+    assert fallback.content["paragraphs"][1]["text"].startswith("At Harbor Demo, I ")
+
+    def bad_middle(_kwargs):
+        return [("I am applying for the Applied AI Engineer role at Fixture Health.", []),
+                ("I built Python APIs that synced 12 fictional warehouses.", ["H-1"]),
+                ("I also cut costs by 80% at {{Z}}.", ["H-3"]),
+                ("Thank you for considering my application.", [])]
+    docs.drafter = OpenAIDrafting(docs.drafter.budget, client_factory=lambda: FakeClient(letter_reply(bad_middle)))
+    trimmed = docs.regenerate(letter.id)
+    assert trimmed.origin == "openai" and len(trimmed.content["paragraphs"]) == 3
+    assert any("Dropped a paragraph" in note for note in trimmed.content["notes"])
+
+
+def test_api_finish_and_both_downloads_for_one_job(tmp_path):
+    with TestClient(create_app(tmp_path / "nova.sqlite3", renderer=FakeRenderer(usable=330.0))) as client:
+        upload = {"filename": "template.docx", "content_base64": base64.b64encode(template_bytes()).decode()}
+        template_id = client.post("/api/templates", json=upload).json()["template"]["id"]
+        client.post("/api/inventory/import", json={"schema_version": "2.1", "facts": [
+            fact.model_dump(mode="json") for fact in facts()]})
+        job = client.post("/api/jobs", json=job_input().model_dump(mode="json")).json()
+        client.post("/api/documents/setup", json={"template_id": template_id, "profile": True, "inventory": True})
+        legacy = client.post(f"/api/jobs/{job['id']}/documents", json={"kind": "resume"}).json()
+        assert client.get(f"/api/documents/{legacy['id']}/download").status_code == 404
+        assert client.post(f"/api/documents/{legacy['id']}/finish").json()["status"] == "ready"
+        letter = client.post(f"/api/jobs/{job['id']}/documents/cover_letter/generate").json()
+        listed = client.get(f"/api/documents?job_id={job['id']}").json()
+        assert {entry["kind"]: entry["download_revision"] is not None for entry in listed} == {
+            "resume": True, "cover_letter": True}
+        for document_id in (legacy["id"], letter["id"]):
+            download = client.get(f"/api/documents/{document_id}/download")
+            assert download.status_code == 200 and download.content[:2] == b"PK"
+
+
+class StrandingRenderer(FakeRenderer):
+    """Two pages that break cleanly before the Cedar engagement title, until the document has more than `limit`
+    paragraphs; then the break falls just after that title, stranding it at the bottom of page one."""
+    def __init__(self, limit, **kwargs):
+        super().__init__(**kwargs)
+        self.limit = limit
+
+    def measure(self, data):
+        result = super().measure(data)
+        from backend.word_template import load
+        texts = [paragraph.text for paragraph in load(data).paragraphs]
+        if result.pages != 2:
+            return result
+        index = next(i for i, text in enumerate(texts) if text.startswith("Client Engagement: Cedar"))
+        last_on_first = index if len(texts) > self.limit else index - 1
+        return result.model_copy(update={"paragraph_pages": [1 if i <= last_on_first else 2 for i in range(len(texts))]})
+
+
+def bullets_of(view):
+    return [line for group in view.content["groups"] for line in group["bullets"]]
+
+
+def test_spare_room_on_page_two_gets_up_to_two_distinct_relevant_bullets(tmp_path):
+    from backend.tailoring import stranded_titles
+    assert stranded_titles(["heading", "bullet", "position", "spacer", "bullet"], [1, 1, 1, 2, 2]) == 1
+    assert stranded_titles(["heading", "bullet"], [1, 1]) == 0 and stranded_titles(["heading"], [1, 2]) is None
+
+    _, roomy, job2, _ = ready(tmp_path / "roomy", renderer=FakeRenderer(usable=330.0))
+    more = roomy.generate(job2.id, "resume")
+    assert more.page_check["pages"] == 2
+    extra = [line for line in bullets_of(more) if "remaining space" in line["rationale"]]
+    # The template has 7 bullet slots; one relevant, distinct fact (H-5) is added. The weak leftovers are not.
+    assert [line["fact_ids"] for line in extra] == [["H-5"]] and len(bullets_of(more)) == 8
+    ids = [fact_id for line in bullets_of(more) for fact_id in line["fact_ids"]]
+    assert len(ids) == len(set(ids))                                # Nothing repeated.
+    assert any("remaining space" in note for note in more.page_check["notes"])
+    assert more.status == "ready"
+
+
+def test_extra_bullet_is_refused_when_it_strands_a_title_or_repeats_evidence(tmp_path):
+    store, docs, job, _ = ready(tmp_path, renderer=FakeRenderer(usable=330.0))
+    plain = docs.generate(job.id, "resume")
+    count = len([line for line in bullets_of(plain) if "remaining space" in line["rationale"]])
+    assert count >= 1
+    from backend.word_template import load
+    paragraphs = len(load(docs.export_file(plain.id)[0].read_bytes()).paragraphs)
+    docs.renderer = StrandingRenderer(limit=paragraphs - count, usable=330.0)
+    stranded = docs.regenerate(plain.id)
+    assert not any("remaining space" in line["rationale"] for line in bullets_of(stranded))
+    assert stranded.page_check["status"] == "verified"
+    assert any("section title alone" in note for note in stranded.page_check["notes"])
+
+    # A near-copy of a bullet already shown is never added.
+    docs.renderer = FakeRenderer(usable=330.0)
+    Inventory(store).ingest([facts()[0].model_copy(update={"id": "H-9", "text": facts()[0].text.replace("12", "12")
+                                                           + " Again."})])
+    again = docs.regenerate(plain.id)
+    assert "H-9" not in {fact_id for line in bullets_of(again) for fact_id in line["fact_ids"]}

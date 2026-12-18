@@ -255,6 +255,10 @@ export function JobDetails({ job, decide, edit, busy, refresh }: {
       {job.state === "new" && !canRestore && <button className="primary" disabled={busy} onClick={() => decide("save")}>Save job</button>}
       {job.state !== "dismissed" && <button className="outline" disabled={busy} onClick={() => setDismiss(!dismiss)}>Dismiss job</button>}
       {!job.synthetic && <button className="outline" disabled={busy} onClick={edit}>Edit posting</button>}
+      {!job.synthetic && job.state !== "dismissed" && (job.screening.status !== "exclude" || job.restored) && <>
+        <a className={job.state === "saved" ? "primary" : "outline"} href={`#documents/${encodeURIComponent(job.id)}/resume`}>Generate résumé</a>
+        <a className="outline" href={`#documents/${encodeURIComponent(job.id)}/cover_letter`}>Generate cover letter</a>
+      </>}
     </div>
     {dismiss && job.state !== "dismissed" && <form className="dismiss-form" onSubmit={event => {
       event.preventDefault();

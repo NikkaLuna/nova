@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { Backups } from "./backups";
 import { Constellation, Moon, Orbit } from "./celestial";
+import { DocumentsPage, ResumeSettings } from "./documents";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
 import {
@@ -20,15 +21,22 @@ const navigation = [
   { id: "saved", label: "Saved", icon: Bookmark, enabled: true },
   { id: "applications", label: "Applications", icon: ClipboardList },
   { id: "interviews", label: "Interviews", icon: CalendarDays },
-  { id: "documents", label: "Documents", icon: Folder },
+  { id: "documents", label: "Documents", icon: Folder, enabled: true },
   { id: "experience", label: "Professional Experience", icon: BriefcaseBusiness, enabled: true },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "settings", label: "Settings", icon: SettingsIcon, enabled: true },
 ] as const;
 
-type Page = "home" | "opportunities" | "saved" | "experience" | "settings";
-const validPages: Page[] = ["home", "opportunities", "saved", "experience", "settings"];
-const currentPage = () => validPages.find(page => page === location.hash.slice(1)) ?? "home";
+type Page = "home" | "opportunities" | "saved" | "documents" | "experience" | "settings";
+const validPages: Page[] = ["home", "opportunities", "saved", "documents", "experience", "settings"];
+const currentPage = () => validPages.find(page => page === location.hash.slice(1).split("/")[0]) ?? "home";
+
+/** "#documents/<job id>/<kind>" opens or creates a tailored document for that job. */
+function documentRequest() {
+  const [page, jobId, kind] = location.hash.slice(1).split("/");
+  return page === "documents" && jobId && (kind === "resume" || kind === "cover_letter")
+    ? { jobId: decodeURIComponent(jobId), kind } as const : undefined;
+}
 
 function Sidebar({ page, preferences, setMode, busy }: {
   page: Page; preferences?: Preferences; setMode: (mode: Preferences["mode"]) => void; busy: boolean;
@@ -199,6 +207,7 @@ function Settings({ data, change, busy }: { data: Dashboard; change: (settings: 
         <div><dt>Search spend</dt><dd>$0 · Offline</dd></div>
       </dl>
     </section>
+    <ResumeSettings />
     <SimulatedBudget />
     <Backups />
   </>;
@@ -206,6 +215,7 @@ function Settings({ data, change, busy }: { data: Dashboard; change: (settings: 
 
 function App() {
   const [page, setPage] = useState<Page>(currentPage);
+  const [hash, setHash] = useState(location.hash);
   const [data, setData] = useState<Dashboard>();
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, setSelection] = useState<string>();
@@ -237,7 +247,13 @@ function App() {
 
   useEffect(() => {
     void load();
-    const onHash = () => { setPage(currentPage()); setNotice(""); };
+    const onHash = () => {
+      setPage(currentPage());
+      setHash(location.hash);
+      setNotice("");
+      // Tailoring links in a job dialog open Documents; other navigation keeps the dialog as before.
+      if (currentPage() === "documents") { setSelection(undefined); setForm(undefined); }
+    };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
@@ -297,6 +313,7 @@ function App() {
           saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open} />}
         {data && page === "settings" && <Settings data={data} change={next => void preferences(next)} busy={busy} />}
         {data && page === "experience" && <Experience changed={refresh} />}
+        {data && page === "documents" && <DocumentsPage key={hash} jobs={data.jobs} request={documentRequest()} />}
       </div>
     </main>
     {(form || selected) && <Modal title={form === "add" ? "Add job" : form === "edit" ? "Edit posting" : selected?.title || "Untitled posting"} close={close}>

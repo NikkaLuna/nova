@@ -1,5 +1,5 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 2
+CURRENT_VERSION = 3
 
 
 def install_phase_two(db):
@@ -27,3 +27,38 @@ def install_phase_two(db):
     )""")
     db.execute("CREATE INDEX usage_by_date ON usage(central_month, central_day)")
     db.execute("PRAGMA user_version = 2")
+
+
+def install_phase_three(db):
+    db.execute("""CREATE TABLE profile_items (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK(kind IN ('name', 'contact', 'summary', 'skill', 'position', 'engagement',
+                                          'project', 'certification', 'education')),
+        value TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'rejected')),
+        version INTEGER NOT NULL, sort INTEGER NOT NULL, sources TEXT NOT NULL, updated_at TEXT NOT NULL
+    )""")
+    db.execute("""CREATE TABLE templates (
+        id TEXT PRIMARY KEY, filename TEXT NOT NULL, sha256 TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
+        bytes INTEGER NOT NULL, structure TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
+        imported_at TEXT NOT NULL
+    )""")
+    db.execute("""CREATE TABLE documents (
+        id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id),
+        kind TEXT NOT NULL CHECK(kind IN ('resume', 'cover_letter')),
+        template_id TEXT NOT NULL REFERENCES templates(id), created_at TEXT NOT NULL,
+        UNIQUE(job_id, kind)
+    )""")
+    db.execute("""CREATE TABLE document_revisions (
+        id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id),
+        revision INTEGER NOT NULL, content TEXT NOT NULL, origin TEXT NOT NULL,
+        page_check TEXT, ats TEXT, approved_at TEXT, file_path TEXT, sha256 TEXT,
+        created_at TEXT NOT NULL, UNIQUE(document_id, revision)
+    )""")
+    db.execute("""CREATE TABLE document_facts (
+        revision_id INTEGER NOT NULL REFERENCES document_revisions(id),
+        fact_id TEXT NOT NULL, fact_version INTEGER NOT NULL,
+        PRIMARY KEY (revision_id, fact_id)
+    )""")
+    db.execute("CREATE INDEX revisions_by_document ON document_revisions(document_id, revision)")
+    db.execute("PRAGMA user_version = 3")

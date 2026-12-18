@@ -1,3 +1,6 @@
+import base64
+import binascii
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -10,15 +13,18 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .backup import BackupError, BackupInfo, create_backup, list_backups, verify_backup
 from .budget import Balance, BudgetExceeded
+from .documents import Approve, DocumentSettings, DocumentView, Documents, Revise, SetupConfirm, TemplateInfo
 from .evaluation import EvaluationUnavailable, Matching
 from .evidence import Evaluation, EvaluationSummary
 from .inventory import AddFact, DEMO, Fact, Inventory, InventoryImport, Review
 from .inventory_markdown import MarkdownInventory, parse_markdown_inventory
 from .openai_extraction import OptionalExtraction
 from .posting_extraction import PostingExtractor
+from .profile import Edit as ProfileEdit, NewItem, ProfileItem, Review as ProfileReview, json_suggestions, markdown_suggestions
 from .public_fetch import RetrievalError, https_parts
 from .screening import JobInput
 from .store import Job, Store, default_db
+from .word_pages import Renderer, WordRenderer
 
 
 DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
@@ -57,6 +63,26 @@ class AnalyzeRequest(BaseModel):
     job_id: str | None = Field(default=None, max_length=160)
 
 
+class Upload(BaseModel):
+    filename: str = Field(min_length=1, max_length=260)
+    content_base64: str = Field(min_length=1, max_length=14_000_000)
+
+    def data(self) -> bytes:
+        try:
+            return base64.b64decode(self.content_base64, validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise HTTPException(422, "The uploaded file could not be read.") from error
+
+
+class ProfileImport(BaseModel):
+    filename: str = Field(min_length=1, max_length=260)
+    text: str = Field(min_length=1, max_length=2_000_000)
+
+
+class NewDocument(BaseModel):
+    kind: Literal["resume", "cover_letter"]
+
+
 class PostingAnalysis(BaseModel):
     job: Job
     evaluation: Evaluation | None
@@ -68,12 +94,15 @@ def duplicate_error():
     return HTTPException(409, "This posting is already in Opportunities. Open it and use Edit posting to analyze it again.")
 
 
-def create_app(db_path: Path | None = None, extractor: PostingExtractor | None = None) -> FastAPI:
+def create_app(db_path: Path | None = None, extractor: PostingExtractor | None = None,
+               renderer: Renderer | None = None, drafter=None) -> FastAPI:
     store = Store(db_path or default_db())
     inventory = Inventory(store)
     matching = Matching(store)
     postings = extractor or PostingExtractor()
     optional_ai = OptionalExtraction(matching.budget)
+    documents = Documents(store, matching.budget, renderer=renderer or WordRenderer(), drafter=drafter,
+                          on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -85,7 +114,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
 
     @app.get("/api/health")
     def health():
-        return {"app": "Nova", "phase": 2, "mode": "offline"}
+        return {"app": "Nova", "phase": 3, "mode": "offline"}
 
     @app.get("/api/dashboard", response_model=Dashboard)
     def dashboard():
@@ -106,6 +135,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
 
     @app.post("/api/inventory/import")
     def import_inventory(payload: InventoryImport | MarkdownInventory):
+        original = payload
         try:
             if isinstance(payload, MarkdownInventory):
                 payload = parse_markdown_inventory(payload)
@@ -116,7 +146,13 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
         jobs, _ = store.dashboard()
-        return {"added": added, "evaluated": matching.evaluate_saved(jobs)}
+        evaluated = matching.evaluate_saved(jobs)
+        profile = {"added": 0}
+        if isinstance(original, MarkdownInventory):
+            # The master inventory's employment and credential sections prefill pending profile suggestions.
+            profile = documents.profile.merge(markdown_suggestions(original.markdown))
+        documents.profile.remap()
+        return {"added": added, "evaluated": evaluated, "profile_suggestions": profile["added"]}
 
     @app.post("/api/inventory/demo")
     def import_demo():
@@ -218,6 +254,170 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
             raise HTTPException(404, "Job not found") from error
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
+
+    @app.post("/api/profile/confirm")
+    def confirm_profile():
+        return documents.confirm_setup(SetupConfirm(profile=True))
+
+    @app.get("/api/profile")
+    def profile_items():
+        with store.connect() as db:
+            return {"items": documents.profile.items(db), "sections": documents.profile.sections(db)}
+
+    @app.post("/api/profile", status_code=201)
+    def add_profile_item(item: NewItem) -> ProfileItem:
+        return documents.profile.add(item)
+
+    @app.post("/api/profile/import")
+    def import_profile(upload: ProfileImport):
+        name = upload.filename.lower()
+        try:
+            if name.endswith((".md", ".markdown")):
+                suggestions = markdown_suggestions(upload.text)
+            elif name.endswith(".json"):
+                suggestions = json_suggestions(json.loads(upload.text))
+            else:
+                raise ValueError("Import a Nova inventory Markdown file, a Nova profile JSON file or a credential "
+                                 "JSON file. Import résumé templates under Template.")
+        except (ValueError, TypeError) as error:
+            raise HTTPException(422, str(error) if not isinstance(error, json.JSONDecodeError)
+                                else "The JSON file could not be read.") from error
+        if not suggestions:
+            raise HTTPException(422, "No profile information was found in this file.")
+        return documents.profile.merge(suggestions)
+
+    @app.put("/api/profile/{item_id}")
+    def edit_profile_item(item_id: str, edit: ProfileEdit) -> ProfileItem:
+        try:
+            return documents.profile.edit(item_id, edit)
+        except KeyError as error:
+            raise HTTPException(404, "Profile item not found") from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.put("/api/profile/{item_id}/review")
+    def review_profile_item(item_id: str, review: ProfileReview) -> ProfileItem:
+        try:
+            return documents.profile.review(item_id, review)
+        except KeyError as error:
+            raise HTTPException(404, "Profile item not found") from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.get("/api/templates")
+    def templates() -> list[TemplateInfo]:
+        return documents.templates()
+
+    @app.post("/api/templates", status_code=201)
+    def import_template(upload: Upload):
+        if not upload.filename.lower().endswith(".docx"):
+            raise HTTPException(422, "Choose a Word .docx file.")
+        try:
+            info, merged = documents.import_template(upload.filename, upload.data())
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        return {"template": info, "profile": merged}
+
+    @app.put("/api/templates/{template_id}/confirm")
+    def confirm_template(template_id: str) -> TemplateInfo:
+        try:
+            return documents.confirm_template(template_id)
+        except KeyError as error:
+            raise HTTPException(404, "Template not found") from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.get("/api/drafting")
+    def drafting():
+        return {**documents.drafting(), "word": documents.renderer.available() if documents.renderer else False}
+
+    @app.get("/api/documents")
+    def list_documents(job_id: str | None = None):
+        return documents.summaries(job_id)
+
+    @app.get("/api/documents/setup")
+    def document_setup():
+        return documents.setup()
+
+    @app.post("/api/documents/setup")
+    def confirm_document_setup(confirm: SetupConfirm):
+        try:
+            return documents.confirm_setup(confirm)
+        except KeyError as error:
+            raise HTTPException(404, "Template not found") from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.put("/api/documents/settings")
+    def document_settings(change: DocumentSettings):
+        return documents.update_settings(change)
+
+    @app.post("/api/jobs/{job_id}/documents/{kind}/generate")
+    def generate_document(job_id: str, kind: Literal["resume", "cover_letter"]) -> DocumentView:
+        try:
+            return documents.generate(job_id, kind)
+        except KeyError as error:
+            raise HTTPException(404, "Job not found") from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.post("/api/jobs/{job_id}/documents", status_code=201)
+    def create_document(job_id: str, request: NewDocument) -> DocumentView:
+        try:
+            return documents.create(job_id, request.kind)
+        except KeyError as error:
+            raise HTTPException(404, "Job not found") from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    def document_call(action):
+        try:
+            return action()
+        except KeyError as error:
+            raise HTTPException(404, "Document not found") from error
+        except BudgetExceeded as error:
+            raise HTTPException(429, str(error)) from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.get("/api/documents/{document_id}")
+    def get_document(document_id: str) -> DocumentView:
+        return document_call(lambda: documents.get(document_id))
+
+    @app.put("/api/documents/{document_id}")
+    def revise_document(document_id: str, change: Revise) -> DocumentView:
+        return document_call(lambda: documents.revise(document_id, change))
+
+    @app.put("/api/documents/{document_id}/edit")
+    def edit_document(document_id: str, change: Revise) -> DocumentView:
+        return document_call(lambda: documents.edit(document_id, change))
+
+    @app.post("/api/documents/{document_id}/finish")
+    def finish_document(document_id: str) -> DocumentView:
+        return document_call(lambda: documents.finish(document_id))
+
+    @app.post("/api/documents/{document_id}/regenerate")
+    def regenerate_document(document_id: str) -> DocumentView:
+        return document_call(lambda: documents.regenerate(document_id))
+
+    @app.post("/api/documents/{document_id}/draft")
+    def draft_document(document_id: str):
+        view, warnings = document_call(lambda: documents.draft_ai(document_id))
+        return {"document": view, "warnings": warnings}
+
+    @app.post("/api/documents/{document_id}/check")
+    def check_document(document_id: str) -> DocumentView:
+        return document_call(lambda: documents.check(document_id))
+
+    @app.post("/api/documents/{document_id}/approve")
+    def approve_document(document_id: str, approval: Approve) -> DocumentView:
+        return document_call(lambda: documents.approve(document_id, approval))
+
+    @app.get("/api/documents/{document_id}/download")
+    def download_document(document_id: str):
+        path, filename = document_call(lambda: documents.export_file(document_id))
+        return FileResponse(path, filename=filename,
+                            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
     # Restore is intentionally absent from the web API. It runs offline through Backup-Nova.ps1
     # while Nova is stopped and only with the owner's explicit approval.

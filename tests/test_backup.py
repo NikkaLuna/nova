@@ -9,6 +9,7 @@ from backend import backup as backups
 from backend.backup import (BackupError, backup_root, create_backup, list_backups, main as backup_cli,
                             restore_backup, sha256, verify_backup)
 from backend.main import create_app
+from backend.migrations import CURRENT_VERSION
 from backend.store import Store
 
 
@@ -38,7 +39,7 @@ def test_backups_get_unique_names_and_verified_manifests(tmp_path):
     assert [item.name for item in list_backups(path)] == [second.name, first.name]
     folder = backup_root(path) / first.name
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["schema_version"] == 2
+    assert manifest["schema_version"] == CURRENT_VERSION and manifest["format"] == 2
     assert manifest["files"] == [{"path": "nova.sqlite3", "bytes": (folder / "nova.sqlite3").stat().st_size,
                                   "sha256": sha256(folder / "nova.sqlite3")}]
     assert manifest["record_counts"]["jobs"] == first.record_counts["jobs"] > 0
