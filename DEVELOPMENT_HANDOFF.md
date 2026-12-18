@@ -6,6 +6,7 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Do not revisit résumé pagination or whitespace; the owner made it an optional low-priority enhancement.
 - **Phase 4 discovery is implemented on branch `phase-4-discovery` and pending the owner's functional review. Do not start Phase 5 until the owner approves it.**
 - The schema is **version 4**. On the next start the owner's Nova makes a verified `pre-migration-v3` backup, then adds the two discovery tables. Start-Nova.ps1 now expects health `phase: 4`, so stop the old session with Ctrl+C before starting.
+- **Phase 4B (high-freshness multi-source discovery, 48-hour hard requirement)** is documented in DEVELOPMENT_PLAN.md with its open decisions. **Do not implement it until the owner authorizes it.** Some of its options need exceptions to current rules (the email and restricted-platform rules in AGENTS.md and DISCOVERY.md).
 - Paid web search and Windows tasks are off until the owner turns them on (Settings → Discovery, and `Register-NovaTasks.ps1 -Action Register`).
 
 ## Session log

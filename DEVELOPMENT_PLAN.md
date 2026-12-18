@@ -22,7 +22,53 @@ The owner chose to pull backup and restore forward from phase 6 before phase 3, 
 | 6a. Backup and restore, pulled forward | Done. Verified, uniquely named manual and pre-migration backups. Offline restore with approval and a pre-restore copy. See ARCHITECTURE.md. |
 | 3. Word workflow | Done and approved by the owner (Dec 18). Further page-two whitespace optimization is an optional, low-priority enhancement. Recovery checkpoint `67fd12b`; final layout `a6cba93`. Streamlined at the owner's request the same day. One-time setup (template, profile, trusted inventory); one-click Generate with automatic validation, ATS analysis, Word page fitting and export; preview with Edit, Regenerate and Download; OpenAI tailoring as a Settings opt-in with local fallback. Exports are write-once and covered by backups. See DEVELOPMENT_HANDOFF.md. |
 | 4. Discovery | Implemented Dec 18, **pending owner review**. Employer feeds, opt-in paid web search, Run now, schedules with catch-up, review list, opt-in Task Scheduler, scheduled backup with 7/4/12 rotation. See DEVELOPMENT_HANDOFF.md. |
+| 4B. High-freshness multi-source discovery | **Documented, not authorized.** Requirements and open decisions below. Do not implement until the owner authorizes it. |
 | 5. Tracking | Planned |
 | 6. Reporting and release | Planned. Remaining backup scope: clean-install and upgrade tests, off-device copies. |
+
+## Phase 4B · High-freshness multi-source discovery (owner requirement, Dec 18, 2026)
+**Hard requirement:** find relevant openings within 48 hours of their original publication. Public web search alone is not assumed to give adequate coverage. The owner prefers minimal setup and upkeep, but will configure job-alert emails if that is the most reliable source.
+
+Requirements:
+1. Strict 48-hour eligibility: the qualified shortlist holds only postings with a verified original publication date no more than 48 hours old.
+2. Record original publication separately from modified, reposted, indexed and first-discovered dates. Only the first one counts toward the 48 hours.
+3. Postings without a verifiable publication date go in a separate list, outside the shortlist.
+4. Wider direct employer ATS coverage, beyond the current six-board limit.
+5. LinkedIn, Indeed and Dice discovery.
+6. Evaluate job aggregation APIs for freshness, coverage, reliability and cost.
+7. Evaluate daily job-alert email ingestion, and adopt it only if it gives materially better coverage.
+8. Keep public web search as a supplemental source.
+9. Run free sources more often where practical.
+10. Preserve the existing deduplication, screening, evaluation, budget and backup protections.
+11. **Minimal configuration (owner, after reviewing the Phase 4 interface).** The owner sets job search preferences once, then Nova finds, verifies, deduplicates and evaluates relevant postings from the last 48 hours automatically. The owner should never have to research employers, identify their ATS or enter board identifiers.
+    - Nova finds and configures sources itself as far as is technically feasible. For example, it can learn employer boards from aggregator, alert and search results and detect the ATS from posting URLs.
+    - Preferences come from the existing career profile, inventory role families and screening rules (remote US, Texas eligibility, $110k floor, employment type). The owner confirms or adjusts them once.
+    - Manual employer boards move to an optional Advanced Settings section instead of being the main way discovery works.
+    - Priorities: broad coverage, freshness, minimal configuration, low maintenance and cost efficiency.
+
+Acceptance criteria (owner, Dec 18, 2026). Phase 4B is complete only when discovery provides all of the following:
+1. One-click discovery with no manual employer board configuration.
+2. Automatic discovery and configuration of supported employer career sources wherever feasible.
+3. Broad coverage across LinkedIn, Indeed, Dice and direct employer postings, through supported retrieval methods.
+4. Strict 48-hour publication-age filtering. Postings with unverifiable dates are separated for review.
+5. Automatic reuse of the existing career profile, target roles and screening preferences.
+6. Automatic verification, deduplication, screening and evaluation.
+7. Configurable discovery frequency within the existing budget protections.
+8. Clear reporting of source coverage, posting freshness and discovery limitations.
+9. Optional manual employer configuration under Advanced Settings.
+
+A simpler interface that still depends on entering employers by hand does not meet these criteria. The objective is genuinely automated, high-freshness discovery with minimal ongoing effort. The owner will do a reasonable one-time authentication or job-alert setup if it materially improves freshness and coverage, but recurring manual administration is to be avoided.
+
+**Required first step (before any implementation):** evaluate job aggregation APIs, direct ATS feeds, targeted web search and email alert ingestion. Compare them on freshness (whether each gives a verifiable original publication date), coverage of LinkedIn, Indeed, Dice and employers, terms compliance, reliability, setup and maintenance effort, and cost against the budget. Recommend an approach and get the owner's approval.
+
+Outstanding decisions (owner):
+- **LinkedIn, Indeed and Dice access.** DISCOVERY.md forbids scraping restricted platforms and using login sessions. Choose how to reach these sites: through their alert emails, a licensed aggregator API that carries their listings, or index-only leads verified against the employer.
+- **Job-alert email.** AGENTS.md and DISCOVERY.md keep email out of Nova ("no Graph or Outlook setup", "keep the employer correspondence inbox outside Nova"). Alert ingestion therefore needs an explicit exception. One option is a dedicated alerts-only mailbox, read-only and separate from employer correspondence, reached either by forwarding or by a narrowly scoped connection. The owner needs to choose the mailbox and the access method.
+- **Aggregator APIs.** Choose candidates and a spending limit. Any recurring fee needs owner approval; today's budget is $1 a day and $30 a month for OpenAI only.
+- **Wider employer coverage.** Requirement 11 settles the direction: boards are found automatically. Still open: how many boards Nova may track before it starts dropping low-yield ones, and whether to seed the list with a curated starter set.
+- **Free-source frequency.** Choose a cadence. Hourly during working hours is one option; each source's rate limits and terms also apply.
+- **Undated postings.** Decide whether they appear in a separate "date unknown" list or stay hidden.
+- **Preference setup.** Choose the defaults Nova derives from your profile and screening rules for you to confirm: role families, keywords, location, pay floor and exclusions.
+- **Freshness evidence.** Decide what counts as a verified publication date. For example: ATS `first_published` or `publishedAt` counts, JSON-LD `datePosted` counts only when it agrees with the employer, and a search index date never counts.
 
 Each phase that changes the schema must add a migration step and the backup table list described in ARCHITECTURE.md. DEVELOPMENT_HANDOFF.md records progress within the current step.

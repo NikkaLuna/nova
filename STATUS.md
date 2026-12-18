@@ -59,4 +59,4 @@ Phase 3:
 
 ## Next prompt
 
-Owner functional review of Phase 4 (see DEVELOPMENT_HANDOFF.md, "Owner steps"). Do not start Phase 5 until the owner approves Phase 4.
+Owner functional review of Phase 4 (see DEVELOPMENT_HANDOFF.md, "Owner steps"), and the owner's decisions on Phase 4B (DEVELOPMENT_PLAN.md). Do not implement Phase 4B or start Phase 5 without the owner's authorization.
