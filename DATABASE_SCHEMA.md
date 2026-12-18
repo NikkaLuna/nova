@@ -1,0 +1,16 @@
+# SQLite design
+Use stable primary keys, UTC timestamps and local display dates. Enable foreign keys. Version migrations and back up before upgrading. Store money in integer cents or finer units for API costs. Unknown is distinct from zero.
+
+| Tables | Key relationships and fields |
+|---|---|
+| jobs, postings | One canonical job to many source snapshots. Company, role, location, TX eligibility, employment type, pay interval and currency, source URL, apply URL, posted and seen times, content hash. Unique provider + external ID + snapshot hash. |
+| runs, run_items | Mode, start, finish, source cursor, counts, failures, linked posting and retry state. |
+| evaluations, decisions | Job, snapshot, rules and profile versions, prompt and output schema versions, model, evaluation input fingerprint, validated evidence, component scores, confidence, warnings, disposition and override history. Reuse validated evidence through the existing evaluation records. |
+| facts, fact_sources | Approved text, role, dates, skill, metric scope, provenance, approval state and version. Keep private raw source references separate. |
+| documents, document_facts | Job, type, template hash, revisions, diff, fact versions, page check, approved time, private path and checksum. |
+| applications, events, reminders | Job, submission time, submitted document version, source, frozen score, status events, first response, interview dates, notes and follow-up state. |
+| settings, usage, backups | Versioned preferences and mode, unique attempt ID, reservation and reconciliation state, reserved and actual cost, count toward the evaluation cap, price version, token counts, Central day and month, backup manifest and verification. |
+
+Index lookup IDs, state, due dates and posting time. A save or draft never counts as a submission. Preserve the exact submitted version after later edits.
+
+Discovery audit • Link each posting snapshot to its provider, search run, original URL, verified employer URL, published date if known, first seen, last checked, availability, evidence excerpts and source conflicts. Tie actual search actions and token spend to the shared usage ledger.

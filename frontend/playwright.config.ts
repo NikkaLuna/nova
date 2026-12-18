@@ -1,0 +1,25 @@
+import { defineConfig } from "@playwright/test";
+import { mkdtempSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+
+const database = join(mkdtempSync(join(tmpdir(), "nova-smoke-")), "test.sqlite3");
+const root = resolve(import.meta.dirname, "..");
+
+export default defineConfig({
+  testDir: "./browser",
+  workers: 1,
+  use: {
+    channel: "msedge",
+    baseURL: "http://127.0.0.1:8876",
+    viewport: { width: 1586, height: 992 },
+  },
+  webServer: {
+    command: "powershell.exe -NoProfile -ExecutionPolicy Bypass -File Start-Nova.ps1 -NoBrowser -Port 8876",
+    cwd: root,
+    url: "http://127.0.0.1:8876/api/health",
+    env: { NOVA_DB_PATH: database },
+    reuseExistingServer: false,
+    stderr: "pipe",
+  },
+});

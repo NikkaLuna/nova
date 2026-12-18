@@ -1,0 +1,74 @@
+[
+  {
+    "posting_excerpt": "Requires 6+ years of experience.",
+    "expected_screen": "pass"
+  },
+  {
+    "posting_excerpt": "Requires 4 years. Seven preferred.",
+    "expected_screen": "pass"
+  },
+  {
+    "posting_excerpt": "Requires 6–8 years of Python.",
+    "expected_screen": "pass"
+  },
+  {
+    "posting_excerpt": "Federal role. Background check required. No security clearance required.",
+    "expected_screen": "pass"
+  },
+  {
+    "posting_excerpt": "Build Python APIs with SQL persistence. Occasionally update React components.",
+    "expected_screen": "pass"
+  },
+  {
+    "posting_excerpt": "Integrate hosted ML models for document extraction.",
+    "expected_screen": "pass"
+  },
+  {
+    "posting_excerpt": "Own Python ingestion workflows and collaborate with DevOps.",
+    "expected_screen": "pass"
+  },
+  {
+    "posting_excerpt": "Early-stage startup developing backend services.",
+    "expected_screen": "pass"
+  },
+  {
+    "posting_excerpt": "Minimum 7 years of experience required.",
+    "expected_screen": "exclude"
+  },
+  {
+    "posting_excerpt": "Must hold an active Secret clearance.",
+    "expected_screen": "exclude"
+  },
+  {
+    "posting_excerpt": "Must be eligible to obtain a security clearance after hire.",
+    "expected_screen": "exclude"
+  },
+  {
+    "posting_excerpt": "Primary role is DevOps and release pipeline operations.",
+    "expected_screen": "exclude"
+  },
+  {
+    "posting_excerpt": "Administer infrastructure and production clusters as your main duty.",
+    "expected_screen": "exclude"
+  },
+  {
+    "posting_excerpt": "Most work is building React interfaces.",
+    "expected_screen": "exclude"
+  },
+  {
+    "posting_excerpt": "Develop mathematical optimization algorithms and derive ML training objectives as primary duties.",
+    "expected_screen": "exclude"
+  },
+  {
+    "posting_excerpt": "Main duty is SQL report development and stored procedure maintenance.",
+    "expected_screen": "exclude"
+  },
+  {
+    "posting_excerpt": "Clearance may apply depending on assignment.",
+    "expected_screen": "review"
+  },
+  {
+    "posting_excerpt": "Only tags supplied — SQL, Python, React. Responsibilities unavailable.",
+    "expected_screen": "review"
+  }
+]

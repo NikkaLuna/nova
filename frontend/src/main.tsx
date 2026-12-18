@@ -1,0 +1,315 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArrowUpRight, BarChart3, Bookmark, BriefcaseBusiness, CalendarDays, ChevronDown, Circle, CircleDot,
+  ClipboardList, Flag, Folder, House, Plus, Search, Send, Settings as SettingsIcon,
+} from "lucide-react";
+import { Constellation, Moon, Orbit } from "./celestial";
+import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
+import { Experience, SimulatedBudget } from "./matching";
+import {
+  api, centralDate, filters, greeting, salary, selectJobs, status,
+  type Dashboard, type Filter, type Job, type JobInput, type Preferences, type Sort,
+} from "./jobs";
+import "./styles.css";
+
+const navigation = [
+  { id: "home", label: "Home", icon: House, enabled: true },
+  { id: "opportunities", label: "Opportunities", icon: Search, enabled: true },
+  { id: "saved", label: "Saved", icon: Bookmark, enabled: true },
+  { id: "applications", label: "Applications", icon: ClipboardList },
+  { id: "interviews", label: "Interviews", icon: CalendarDays },
+  { id: "documents", label: "Documents", icon: Folder },
+  { id: "experience", label: "Professional Experience", icon: BriefcaseBusiness, enabled: true },
+  { id: "analytics", label: "Analytics", icon: BarChart3 },
+  { id: "settings", label: "Settings", icon: SettingsIcon, enabled: true },
+] as const;
+
+type Page = "home" | "opportunities" | "saved" | "experience" | "settings";
+const validPages: Page[] = ["home", "opportunities", "saved", "experience", "settings"];
+const currentPage = () => validPages.find(page => page === location.hash.slice(1)) ?? "home";
+
+function Sidebar({ page, preferences, setMode, busy }: {
+  page: Page; preferences?: Preferences; setMode: (mode: Preferences["mode"]) => void; busy: boolean;
+}) {
+  return <aside className="sidebar">
+    <a href="#home" className="brand" aria-label="Nova home"><Moon /><span>Nova</span></a>
+    <nav aria-label="Main navigation">{navigation.map(({ id, label, icon: Icon, ...item }) =>
+      "enabled" in item
+        ? <a key={id} href={`#${id}`} aria-current={page === id ? "page" : undefined}><Icon />{label}</a>
+        : <button key={id} disabled title="Available in a later phase"><Icon />{label}</button>)}
+    </nav>
+    <div className="mode">
+      <div className="mode-control" role="group" aria-label="Preferred discovery mode">
+        {(["active", "passive"] as const).map(mode => {
+          const active = preferences?.mode === mode;
+          return <button key={mode} aria-pressed={active} disabled={!preferences || busy}
+            onClick={() => setMode(mode)}>{active ? <CircleDot /> : <Circle />}
+            {mode === "active" ? "Active" : "Passive"}</button>;
+        })}
+      </div>
+      <span>Discovery offline</span>
+    </div>
+  </aside>;
+}
+
+function JobCard({ job, open, featured = false, showStatus = false }: {
+  job: Job; open: () => void; featured?: boolean; showStatus?: boolean;
+}) {
+  const score = job.evaluation ? job.evaluation.score : job.score;
+  const scoreLabel = job.evaluation ? "Evidence-based simulated evaluation" : "Synthetic fixture score";
+  return <article className={`card job-card${featured ? " featured" : ""}`}>
+    <div className="job-heading">
+      <div>
+        <h3><button onClick={open}>{job.title || "Untitled posting"}</button></h3>
+        <p className="job-meta">{job.company || "Company unknown"} <span>•</span> <span className="capitalize">{job.workplace}</span> <span>•</span> {salary(job)}</p>
+      </div>
+      {score !== null && <span className="badge score" title={scoreLabel}
+        aria-label={`${score}% match, ${scoreLabel.toLowerCase()}`}>{score}% match</span>}
+    </div>
+    {showStatus && <p className="list-status"><span>{status(job)}</span>
+      {job.state === "saved" && <span> · Saved</span>} · {job.synthetic ? "Sample job" : "Manual entry"}</p>}
+    {featured && <>
+      {job.rationale && <p className="rationale">{job.rationale}</p>}
+      {job.warning && <p className="warning"><Flag size={24} /> {job.warning}</p>}
+      <div className="job-actions">
+        {job.url
+          ? <a href={job.url} className="posting-link" target="_blank" rel="noopener noreferrer">Original posting <ArrowUpRight /></a>
+          : <button className="text-button" onClick={open}>Posting evidence <ArrowUpRight /></button>}
+        <button className="primary" onClick={open}>Inspect job</button>
+      </div>
+    </>}
+  </article>;
+}
+
+function AskPreview() {
+  return <details className="ask card" open>
+    <summary><Orbit /><h2>Ask Nova</h2><span className="preview-label">Preview</span><ChevronDown size={19} /></summary>
+    <div className="ask-inner">
+      <div className="bubble question">Which job should I look at first?</div>
+      <div className="bubble answer">I’d start with Northline Labs. The sample profile covers both Python and LLM integration. Ask how often you’d be on call.</div>
+      <div className="suggestions" aria-label="Example Ask Nova prompts">
+        <button className="outline" disabled>Compare the top two</button>
+        <button className="outline" disabled>Show me the gaps</button>
+      </div>
+      <div className="ask-input"><span>Ask Nova…</span><span className="send"><Send /></span></div>
+      <span className="sr-only">Example conversation. Chat is available in a later phase.</span>
+    </div>
+  </details>;
+}
+
+function Home({ data, add, open, showRecommended }: {
+  data: Dashboard; add: () => void; open: (job: Job) => void; showRecommended: () => void;
+}) {
+  const hasPersonalEvaluation = data.jobs.some(job => !job.synthetic && job.evaluation);
+  const rankedJobs = data.jobs.filter(job => job.synthetic !== hasPersonalEvaluation);
+  const shortlist = selectJobs(rankedJobs, "recommended", "", "match");
+  const reviewing = selectJobs(rankedJobs, "worth_reviewing", "", "match");
+  const savedCount = data.jobs.filter(job => job.state === "saved").length;
+  return <>
+    <header className="hero">
+      <h1>{greeting()}, {data.settings.first_name}</h1>
+      <p className="hero-meta"><span>{hasPersonalEvaluation ? "Offline · Personal matches" : "Offline demo · Sample jobs"}</span><span>Remote only</span><span>$110k minimum</span></p>
+      <div className="hero-actions">
+        <button className="primary" onClick={add}><Plus /> Add job</button>
+        <button className="primary inactive" disabled title="Live discovery arrives in Phase 4">Run now</button>
+      </div>
+    </header>
+    <div className="tiles" aria-label="Dashboard totals">
+      <button className="tile sage" onClick={showRecommended}><Orbit /><span className="tile-number"><strong>{shortlist.length}</strong>Strong matches</span></button>
+      <a className="tile mauve" href="#saved"><Bookmark /><span className="tile-number"><strong>{savedCount}</strong>Saved</span></a>
+      <div className="tile blue"><CalendarDays /><span className="tile-number"><strong>0</strong>Interviews</span></div>
+    </div>
+    <div className="dashboard-grid">
+      <section aria-labelledby="shortlist">
+        <div className="section-heading"><h2 id="shortlist">Today’s shortlist</h2>
+          <button className="text-button underlined" onClick={showRecommended}>View all</button>
+        </div>
+        <div className="job-stack">
+          {shortlist.slice(0, 3).map((job, index) =>
+            <JobCard key={job.id} job={job} open={() => open(job)} featured={index === 0} showStatus={!job.synthetic} />)}
+          {!shortlist.length && <div className="card empty">No recommended jobs in this shortlist. <a href="#opportunities">Review Opportunities</a>.</div>}
+        </div>
+        {!!reviewing.length && <section className="review-group">
+          <h2>Worth reviewing</h2>
+          <div className="job-stack">{reviewing.slice(0, 3).map(job =>
+            <JobCard key={job.id} job={job} open={() => open(job)} showStatus />)}</div>
+        </section>}
+      </section>
+      <AskPreview />
+    </div>
+  </>;
+}
+
+function Listings({ jobs, saved, filter, setFilter, add, open }: {
+  jobs: Job[]; saved: boolean; filter: Filter; setFilter: (filter: Filter) => void;
+  add: () => void; open: (job: Job) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>("match");
+  const results = selectJobs(jobs, saved ? "all" : filter, query, sort);
+  return <>
+    <header className="hero page-hero"><h1>{saved ? "Saved" : "Opportunities"}</h1>
+      <p className="hero-meta">{saved ? "Jobs you’ve saved for review" : "Offline demo · Sample and manually added jobs"}</p>
+      <button className="primary" onClick={add}><Plus /> Add job</button>
+    </header>
+    <div className="filter-bar card">
+      <label>Search jobs<input type="search" value={query} placeholder="Title, company or keyword"
+        onChange={event => setQuery(event.target.value)} /></label>
+      {!saved && <label>Status filter<select value={filter} onChange={event => setFilter(event.target.value as Filter)}>
+        {Object.entries(filters).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>}
+      <label>Sort by<select value={sort} onChange={event => setSort(event.target.value as Sort)}>
+        <option value="match">Match score</option><option value="recent">First seen</option>
+        <option value="salary">Annual pay</option><option value="title">Job title</option>
+      </select></label>
+    </div>
+    <p className="result-count" role="status">{results.length} {results.length === 1 ? "job" : "jobs"}</p>
+    <div className="job-stack">
+      {results.map(job => <JobCard key={job.id} job={job} open={() => open(job)} showStatus />)}
+      {!results.length && <div className="card empty">
+        {query || (!saved && filter !== "all")
+          ? <><p>No jobs match these filters.</p><button className="outline" onClick={() => { setQuery(""); setFilter("all"); }}>Clear filters</button></>
+          : <><p>{saved ? "Your saved jobs will appear here." : "No jobs have been added."}</p>
+            {saved ? <a href="#opportunities">Browse Opportunities</a> : <button className="outline" onClick={add}>Add job</button>}</>}
+      </div>}
+    </div>
+  </>;
+}
+
+function Settings({ data, change, busy }: { data: Dashboard; change: (settings: Preferences) => void; busy: boolean }) {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    change({ first_name: String(form.get("first_name")).trim(), mode: data.settings.mode });
+  };
+  return <>
+    <header className="hero page-hero"><h1>Settings</h1><p className="hero-meta">Local preferences</p></header>
+    <section className="card settings">
+      <h2>Greeting</h2>
+      <form onSubmit={submit}><label>First name<input name="first_name" required maxLength={50} defaultValue={data.settings.first_name} /></label>
+        <button className="primary" disabled={busy}>Save preferences</button></form>
+    </section>
+    <section className="card settings"><h2>Offline demo</h2>
+      <dl className="facts">
+        <div><dt>Demo loaded</dt><dd>{centralDate(data.settings.seeded_at)}</dd></div>
+        <div><dt>Live discovery</dt><dd>Offline</dd></div>
+        <div><dt>Preferred mode</dt><dd className="capitalize">{data.settings.mode}</dd></div>
+        <div><dt>Search spend</dt><dd>$0 · Offline</dd></div>
+      </dl>
+    </section>
+    <SimulatedBudget />
+  </>;
+}
+
+function App() {
+  const [page, setPage] = useState<Page>(currentPage);
+  const [data, setData] = useState<Dashboard>();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [selection, setSelection] = useState<string>();
+  const [form, setForm] = useState<"add" | "edit">();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const selected = data?.jobs.find(job => job.id === selection);
+
+  async function refresh() {
+    const next = await api<Dashboard>("/dashboard");
+    setData({ ...next, jobs: next.jobs.map(job => ({
+      ...job, evaluation: next.evaluations[job.id], evaluationDeferred: next.deferred_evaluations[job.id],
+    })) });
+  }
+
+  async function load() {
+    setError("");
+    setLoading(true);
+    try {
+      await refresh();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Nova could not load.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    const onHash = () => { setPage(currentPage()); setNotice(""); };
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
+
+  async function mutate(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Nova could not save this change.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const replaceJob = (job: Job) => setData(previous => previous && ({
+    ...previous,
+    jobs: [job, ...previous.jobs.filter(existing => existing.id !== job.id)],
+  }));
+  const open = (job: Job) => { setError(""); setSelection(job.id); };
+  const add = () => { setError(""); setForm("add"); };
+  const close = () => {
+    if (!busy) { setSelection(undefined); setForm(undefined); setError(""); }
+  };
+  const showRecommended = () => { setFilter("recommended"); location.hash = "opportunities"; };
+  const preferences = (next: Preferences) => mutate(async () => {
+    const updated = await api<Preferences>("/preferences", "PUT", next);
+    setData(previous => previous && { ...previous, settings: { ...previous.settings, ...updated } });
+    setNotice("Preference saved.");
+  });
+  const saveForm = (input: JobInput) => mutate(async () => {
+    const editing = form === "edit" && selected;
+    const job = await api<Job>(editing ? `/jobs/${selected.id}` : "/jobs", editing ? "PUT" : "POST", input);
+    replaceJob(job);
+    await refresh();
+    setForm(undefined);
+    setSelection(job.id);
+    if (!editing) { setFilter("all"); location.hash = "opportunities"; }
+    setNotice(editing ? "Posting updated." : "Job added.");
+  });
+
+  return <div className="app">
+    <Sidebar page={page} preferences={data?.settings} busy={busy}
+      setMode={mode => { if (data) void preferences({ first_name: data.settings.first_name, mode }); }} />
+    <main id="main">
+      <Constellation />
+      <div className="main-content">
+        {!selected && !form && error && <div className="error" role="alert">{error}
+          {!data && <button className="outline" onClick={() => void load()}>Retry</button>}</div>}
+        {notice && !selected && !form && <p className="notice" role="status">{notice}</p>}
+        {loading && !data && <p className="loading" role="status">Loading Nova…</p>}
+        {data && page === "home" && <Home data={data} add={add} open={open} showRecommended={showRecommended} />}
+        {data && (page === "opportunities" || page === "saved") && <Listings key={page}
+          jobs={page === "saved" ? data.jobs.filter(job => job.state === "saved") : data.jobs}
+          saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open} />}
+        {data && page === "settings" && <Settings data={data} change={next => void preferences(next)} busy={busy} />}
+        {data && page === "experience" && <Experience changed={refresh} />}
+      </div>
+    </main>
+    {(form || selected) && <Modal title={form === "add" ? "Add job" : form === "edit" ? "Edit posting" : selected?.title || "Untitled posting"} close={close}>
+      {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {form ? <AddJobForm key={form} existing={form === "edit" ? selected : undefined} busy={busy} submit={input => void saveForm(input)} />
+        : selected && <JobDetails key={selected.id + selected.state + String(selected.restored)} job={selected} busy={busy} refresh={refresh}
+          edit={() => { setNotice(""); setError(""); setForm("edit"); }}
+          decide={(action, note = "") => void mutate(async () => {
+            replaceJob(await api<Job>(`/jobs/${selected.id}/decisions`, "POST", { action, note }));
+            await refresh();
+            setNotice(action === "save" ? "Job saved." : action === "dismiss" ? "Job dismissed." : "Job restored for review.");
+          })} />}
+    </Modal>}
+  </div>;
+}
+
+createRoot(document.getElementById("root")!).render(<App />);

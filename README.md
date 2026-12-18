@@ -1,0 +1,81 @@
+# Nova · Phase 2
+
+Nova is a local Windows dashboard for reviewing career opportunities. The offline demo starts with synthetic jobs, including eligible roles, excluded roles and postings that need more evidence. It runs in your browser and stores decisions on your computer.
+
+If you already ran Phase 1 on this computer, stop that PowerShell session before starting this build. Nova upgrades the same SQLite database and makes a verified copy of the original beside it first. Your Phase 1 jobs and decisions carry over.
+
+## Launch on Windows
+
+1. Install Python 3.12 and Node.js 22 if needed. Open PowerShell in the Nova project folder.
+2. Run setup once. Setup downloads dependencies into the project and builds the dashboard.
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Setup-Nova.ps1
+   ```
+
+3. Start Nova.
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Nova.ps1
+   ```
+
+   Visit [http://127.0.0.1:8765](http://127.0.0.1:8765) if the browser tab does not open. Leave the PowerShell window running while you use Nova. Press **Ctrl+C** in that window to stop. Use the same start command next time.
+
+The execution-policy option applies only to the PowerShell process running the script. Setup needs an internet connection for dependencies. Day-to-day use stays offline.
+
+## Try evidence-based matching
+
+1. Open **Professional Experience**, choose **Sample inventory**, and click **Load sample inventory**. The example entries are ready to use for sample matches.
+2. Open **Home** and select **Inspect job** on **Applied AI Engineer**. If the job is already saved, you can open it from **Saved** instead. Scroll to **Evidence-based evaluation** and click **Evaluate match**. Read the score, coverage, posting excerpts and supporting facts.
+3. Click **Evaluate match** again. Nova reuses the saved result while the inputs match. **Settings** shows the remaining simulated budget. Actual charges are $0.
+
+### Phase 1 workflow
+
+1. On **Home**, open **Inspect job** on the first recommendation. Read the screening evidence and the workload concern. Match percentages are fixed sample scores.
+2. In **Opportunities**, choose **Excluded** and search for **Post Oak Systems**. Open the hybrid role and select **Restore for review**. Its original exclusion evidence remains visible, and the job appears under **Needs review**.
+3. Save one job and dismiss another. Stop and restart Nova. Check **Saved** and the **Dismissed** filter in Opportunities. Open either job to see its decision history.
+
+**Add job** accepts a posting URL, pasted description, or both. A URL-only entry stays incomplete until you use **Edit posting** to analyze the URL or paste the text and fill in known terms. Leave uncertain fields blank or set them to **Unknown**. Original links open in a new tab.
+
+## Analyze a job posting URL
+
+Open **Add job**, paste the public posting URL, and click **Analyze job**. Review the compatibility preview, edit any extracted fields and click **Add to Opportunities**. Click **Update compatibility** to recalculate after edits. If the posting already exists, open it in Opportunities and use **Edit posting → Analyze job** to update that record. Nova uses your local inventory to score the posting and marks unreviewed evidence as provisional. Portfolio evidence is labeled separately and does not establish professional tenure or ownership.
+
+URL analysis needs internet access. Nova tries the public job APIs for Greenhouse, Lever and Ashby. Other public pages can work through JobPosting metadata or readable HTML when the site permits retrieval. If Nova cannot retrieve a posting, open **Enter manually** and paste the description. Unknown pay, eligibility and other missing facts stay unknown. Nova can recognize repeat URLs, including supported board aliases and common tracking parameters. Separate listings with different identifiers can still require manual comparison.
+
+The default analysis path makes no OpenAI requests. An optional extraction fallback can recover some explicit requirements from public posting text. It sends only bounded public posting excerpts and uses Nova’s shared budget guard. To opt in, install `requirements-extraction.txt` in Nova’s virtual environment, supply `OPENAI_API_KEY` in the local launch environment, and set `NOVA_ENABLE_OPENAI_EXTRACTION=1` before starting Nova. Review the pinned model’s current rates before opting in. Private inventory and scoring stay local. The paid fallback has mock test coverage.
+
+**Run now**, discovery preferences, and the **Ask Nova** preview show where future features fit. Live discovery, chat, tracking and Word export belong to later phases.
+
+### Personal inventory format
+
+For the offline demo, use the sample inventory. Test backup and restore before entering private data. Under **Personal inventory → Import inventory**, choose the Nova master inventory Markdown file or a local JSON inventory with `schema_version: "2.1"` and a `facts` array. Markdown import reads the numbered records, preserves their original text, IDs, project sections, source references, review states and scopes, and keeps held or excluded entries out of matching. Supporting sections such as the source index and usage rules stay in the original document.
+
+JSON facts need an `id`, `text` and `source_evidence`. Optional fields include `skills`, `kind`, `project_id`, `measurement_scope`, `start_date`, `end_date`, `ongoing`, and `approval_state`. Dates use `YYYY-MM-DD`. Identical reimports preserve local review decisions.
+
+Nova automatically matches existing manually entered postings after import, then matches new or updated postings as you save them. Unreviewed entries can inform provisional matches and rejected entries are skipped. Approvals are optional for matching. Sample facts support sample jobs and personal facts support manually entered jobs.
+
+## Diagnose or run tests
+
+To see the local service status, build status and database path, run this from a second PowerShell window.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-Nova.ps1
+```
+
+If port 8765 is occupied, pass `-Port 8766` to both scripts and open `http://127.0.0.1:8766`. Use `-NoBrowser` on the start script to open the URL yourself.
+
+By default your data is in `%LOCALAPPDATA%\Nova\phase1-demo.sqlite3`, outside the project folder. To use a separate test database, set `NOVA_DB_PATH` for the PowerShell session before launching. Use synthetic records until backup and restore have been tested for your installation.
+
+From the project folder, run the backend, frontend and browser checks with the following commands. The browser suite uses an installed Microsoft Edge and an isolated database.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Setup-Nova.ps1 -WithTests
+.\.venv\Scripts\python.exe -m pytest -q
+Push-Location frontend
+npm.cmd test
+npm.cmd run test:browser
+Pop-Location
+```
+
+The setup script includes the production build. See [STATUS.md](STATUS.md) for recorded verification and limitations.

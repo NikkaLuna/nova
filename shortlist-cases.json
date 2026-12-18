@@ -1,0 +1,89 @@
+{
+  "synthetic_profile": {
+    "verified_relevant_years": 2,
+    "baseline": "Remote Texas permanent roles. All other core requirements met. No other exclusions."
+  },
+  "examples": [
+    {
+      "description": "Backend AI services, evaluation, two years required",
+      "salary_low": 125000,
+      "salary_high": 145000,
+      "years": 2,
+      "mandatory_years": true,
+      "alignment": "direct",
+      "expected_view": "daily"
+    },
+    {
+      "description": "Python automation, strong integration alignment, Salesforce experience missing",
+      "salary_low": 175000,
+      "salary_high": 200000,
+      "years": null,
+      "mandatory_years": true,
+      "alignment": "domain_gap",
+      "expected_view": "worth_reviewing"
+    },
+    {
+      "description": "Own advanced agent architecture and set evaluation standards with no comparable specialty depth",
+      "salary_low": 183340,
+      "salary_high": 206000,
+      "years": null,
+      "mandatory_years": true,
+      "alignment": "core_seniority_gap",
+      "expected_view": "opportunities_only"
+    },
+    {
+      "description": "Five to ten years required",
+      "salary_low": 180000,
+      "salary_high": 215000,
+      "years": 5,
+      "mandatory_years": true,
+      "alignment": "direct",
+      "expected_view": "opportunities_only"
+    },
+    {
+      "description": "Five years preferred only",
+      "salary_low": 180000,
+      "salary_high": 215000,
+      "years": 5,
+      "mandatory_years": false,
+      "alignment": "direct",
+      "expected_view": "daily"
+    },
+    {
+      "description": "Two required, high pay only",
+      "salary_low": 205000,
+      "salary_high": 225000,
+      "years": 2,
+      "mandatory_years": true,
+      "alignment": "direct",
+      "expected_view": "daily"
+    },
+    {
+      "description": "Seven required",
+      "salary_low": 120000,
+      "salary_high": 150000,
+      "years": 7,
+      "mandatory_years": true,
+      "alignment": "direct",
+      "expected_view": "excluded"
+    },
+    {
+      "description": "Build AI workflows and reusable automation, improve CI/CD and introduce Terraform. Up to 20 travel days annually with an in-person final interview.",
+      "salary_low": 98000,
+      "salary_high": 170000,
+      "years": null,
+      "mandatory_years": false,
+      "alignment": "mixed_ai_automation",
+      "expected_view": "worth_reviewing"
+    },
+    {
+      "description": "Run deployment infrastructure and administer Terraform full time, with occasional AI scripting.",
+      "salary_low": 98000,
+      "salary_high": 170000,
+      "years": null,
+      "mandatory_years": false,
+      "alignment": "primary_infrastructure",
+      "expected_view": "excluded"
+    }
+  ]
+}

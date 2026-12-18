@@ -1,0 +1,195 @@
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+from pydantic import BaseModel
+
+from .fixtures import sample_jobs
+from .job_urls import url_identity
+from .migrations import install_phase_two, upgrade_backup
+from .screening import JobInput, Screening, screen
+
+
+def timestamp() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def default_db() -> Path:
+    if path := os.getenv("NOVA_DB_PATH"):
+        return Path(path)
+    return Path(os.getenv("LOCALAPPDATA", Path.home() / ".local" / "share")) / "Nova" / "phase1-demo.sqlite3"
+
+
+class Decision(BaseModel):
+    action: str
+    recorded_at: str
+    note: str
+
+
+class Job(JobInput):
+    id: str
+    synthetic: bool
+    first_seen: str
+    state: str
+    restored: bool
+    screening: Screening
+    score: int | None
+    rationale: str | None
+    warning: str | None
+    history: list[Decision]
+
+
+class Store:
+    def __init__(self, path: Path):
+        self.path = path
+
+    @contextmanager
+    def connect(self, *, write=False):
+        connection = sqlite3.connect(self.path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA foreign_keys = ON")
+            if write:
+                connection.execute("BEGIN IMMEDIATE")
+            else:
+                connection.execute("BEGIN")
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+    def initialize(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect(write=True) as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 2:
+                return
+            if version == 1:
+                upgrade_backup(self.path)
+            elif version == 0:
+                self.initialize_phase_one(db)
+            else:
+                raise RuntimeError("This database version is unsupported by Nova.")
+            install_phase_two(db)
+
+    def initialize_phase_one(self, db):
+        db.execute("""CREATE TABLE jobs (
+                id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, screening TEXT NOT NULL,
+                synthetic INTEGER NOT NULL, first_seen TEXT NOT NULL, state TEXT NOT NULL,
+                restored INTEGER NOT NULL DEFAULT 0, score INTEGER, rationale TEXT, warning TEXT
+            )""")
+        db.execute("""CREATE TABLE decisions (
+                id INTEGER PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id),
+                action TEXT NOT NULL, recorded_at TEXT NOT NULL, note TEXT NOT NULL
+            )""")
+        db.execute("CREATE INDEX decisions_by_job ON decisions(job_id, id)")
+        db.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        db.executemany("INSERT INTO settings VALUES (?, ?)", [
+            ("first_name", "Andrea"), ("mode", "active"), ("seeded_at", timestamp()),
+        ])
+        for job_id, job, score, rationale, warning, state in sample_jobs():
+            self.insert(db, job_id, job, synthetic=True, score=score,
+                        rationale=rationale, warning=warning, state=state)
+        db.execute("PRAGMA user_version = 1")
+
+    def insert(self, db, job_id, job, *, synthetic=False, score=None, rationale=None,
+               warning=None, state="new"):
+        db.execute("""INSERT INTO jobs
+            (id, snapshot, screening, synthetic, first_seen, state, score, rationale, warning)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (job_id, job.model_dump_json(), screen(job).model_dump_json(),
+                    synthetic, timestamp(), state, score, rationale, warning))
+
+    def decode(self, row, history) -> Job:
+        fields = dict(row)
+        snapshot = JobInput.model_validate_json(fields.pop("snapshot"))
+        screening = Screening.model_validate_json(fields.pop("screening"))
+        return Job(**snapshot.model_dump(), **fields, screening=screening, history=history)
+
+    def get(self, db, job_id) -> Job:
+        row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise KeyError(job_id)
+        history = db.execute("""SELECT action, recorded_at, note FROM decisions
+            WHERE job_id = ? ORDER BY id""", (job_id,))
+        return self.decode(row, [Decision(**dict(event)) for event in history])
+
+    def dashboard(self):
+        with self.connect() as db:
+            history = {}
+            for event in db.execute("SELECT * FROM decisions ORDER BY id"):
+                history.setdefault(event["job_id"], []).append(Decision(**dict(event)))
+            jobs = [self.decode(row, history.get(row["id"], []))
+                    for row in db.execute("SELECT * FROM jobs ORDER BY first_seen DESC, id")]
+            settings = dict(db.execute("SELECT key, value FROM settings").fetchall())
+            return jobs, settings
+
+    def add(self, job: JobInput) -> Job:
+        with self.connect(write=True) as db:
+            if job.url and self.duplicate_in(db, str(job.url)):
+                raise ValueError("This posting is already in Opportunities.")
+            job_id = str(uuid4())
+            self.insert(db, job_id, job)
+            return self.get(db, job_id)
+
+    def complete(self, job_id: str, job: JobInput) -> Job:
+        with self.connect(write=True) as db:
+            current = self.get(db, job_id)
+            if current.synthetic:
+                raise ValueError("Sample postings cannot be edited.")
+            if job.url and self.duplicate_in(db, str(job.url), omit=job_id):
+                raise ValueError("This posting is already in Opportunities.")
+            if current.model_dump(include=set(JobInput.model_fields)) == job.model_dump():
+                return current
+            updated_screening = screen(job)
+            restored = current.restored and current.screening == updated_screening
+            db.execute("UPDATE jobs SET snapshot = ?, screening = ?, restored = ? WHERE id = ?",
+                       (job.model_dump_json(), updated_screening.model_dump_json(), restored, job_id))
+            previous_reasons = [
+                f"{finding.rule}: {finding.excerpt}"
+                for finding in current.screening.findings if finding.level == "exclude"
+            ]
+            note = "Prior exclusion evidence\n" + "\n".join(previous_reasons) if previous_reasons else ""
+            self.record(db, job_id, "updated", note)
+            return self.get(db, job_id)
+
+    def duplicate(self, url: str, omit: str = "") -> Job | None:
+        with self.connect() as db:
+            job_id = self.duplicate_in(db, url, omit=omit)
+            return self.get(db, job_id) if job_id else None
+
+    def duplicate_in(self, db, url: str, omit: str = "") -> str | None:
+        identity = url_identity(url)
+        for row in db.execute("SELECT id, json_extract(snapshot, '$.url') AS url FROM jobs WHERE id != ?", (omit,)):
+            if row["url"] and url_identity(row["url"]) == identity:
+                return row["id"]
+        return None
+
+    def decide(self, job_id: str, action: str, note: str) -> Job:
+        with self.connect(write=True) as db:
+            job = self.get(db, job_id)
+            if action == "restore":
+                if job.state != "dismissed" and (job.screening.status != "exclude" or job.restored):
+                    return job
+                state, restored = "new", job.restored or job.screening.status == "exclude"
+            else:
+                if action == "save" and job.state == "dismissed":
+                    raise ValueError("Restore this dismissed job before saving.")
+                state, restored = ("saved" if action == "save" else "dismissed"), job.restored
+                if state == job.state:
+                    return job
+            db.execute("UPDATE jobs SET state = ?, restored = ? WHERE id = ?", (state, restored, job_id))
+            self.record(db, job_id, action, note)
+            return self.get(db, job_id)
+
+    def record(self, db, job_id, action, note):
+        db.execute("INSERT INTO decisions (job_id, action, recorded_at, note) VALUES (?, ?, ?, ?)",
+                   (job_id, action, timestamp(), note))
+
+    def set_preferences(self, values):
+        with self.connect(write=True) as db:
+            db.executemany("UPDATE settings SET value = ? WHERE key = ?",
+                           [(value, key) for key, value in values.items()])
