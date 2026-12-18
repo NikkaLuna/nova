@@ -92,3 +92,12 @@ The browser test covers save job → Generate résumé → one-time setup (templ
 Phase 3 • Test a sparse second page and a nearly full one. Compare text and link targets before and after balancing. Check for exactly two rendered pages without split bullets or orphan headings.
 
 Phase 5 (tests/test_tracking.py, Dec 18, 2026): drafts never count as applied; a later stage, a later export and a posting edit keep the earlier dates, the posting snapshot and the frozen submitted file (served only after its checksum matches); corrections and removals keep their history and the last status can't be removed; only interviews may have future dates; snoozed follow-ups return, and the automatic follow-up closes on a response; interview prep cites only inventory facts and labels missing company research; Ask Nova cites records, admits when it has no evidence and changes nothing; the v5→v6 upgrade runs after a verified backup. The Edge suite tracks a job from the dialog through Applied, a phone screening, notes, interview prep and Ask Nova.
+
+Phase 6 (tests/test_release.py, Dec 18, 2026):
+- Analytics matches raw records. Two applications, one interview and one pending give 1/2 with one pending. Drafts and sample jobs never count.
+- The response median, salary bins with unknown pay kept separate, family and date filters, the baselines and separate OpenAI and TheirStack costs are all checked.
+- The privacy scan flags a tracked key pattern, a tracked database file and a real key value inside a backup, without printing any of them.
+- Off-device copies verify at the destination and refuse to overwrite.
+- A clean install creates the current schema without a backup. A version-1 database upgrades to the current version after a verified backup and keeps its records.
+- The Edge suite opens Analytics, switches a chart to its table view and saves baselines.
+- A real clean-machine install remains an owner check (RELEASE_NOTES.md).

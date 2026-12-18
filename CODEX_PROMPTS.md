@@ -28,3 +28,5 @@ Status (Dec 18, 2026): implemented locally on `phase-5-tracking`, pending owner 
 
 ## 6 · Release
 Implement phase 6. Run the full regression suite, verified staged backup round-trip, failure cases and startup checks. Document setup and recovery in plain English. List remaining real-device tests, optional provider activation steps and any unverified limitations. Do not publish or activate services.
+
+Status (Dec 18, 2026): implemented locally on `phase-6-release`, pending owner review. See RELEASE_NOTES.md and DEVELOPMENT_HANDOFF.md.

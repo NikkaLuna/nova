@@ -13,7 +13,7 @@ Proposed daily backup at 18:30 Central. Use SQLite's backup facility for a consi
 
 Verify the manifest and file checksums, and open the copy in staging to check database integrity, foreign keys and representative records and document links. Complete that trial restore before rotating 7 daily, 4 weekly and 12 monthly copies. Report verification failures and keep the last verified backup. Preserve current data before replacing it with a verified restore. Same-device copies cannot cover disk loss.
 
-## Current implementation (Phases 1–5 plus backup and restore)
+## Current implementation (Phases 1–6)
 
 ### Stack
 Python 3.12 with FastAPI, Pydantic 2, Uvicorn, python-docx 1.1.2 and the standard-library `sqlite3` (requirements.txt). Page counts come from installed Microsoft Word, driven by `tools/Measure-WordDocument.ps1` through PowerShell COM automation, which needs no extra Python package. React 19 with TypeScript 5.8, built with Vite 6, plus lucide-react icons (frontend/package.json). Tests use pytest, Vitest and Playwright on installed Microsoft Edge. The OpenAI SDK is an optional install (requirements-extraction.txt). Do not add dependencies without a clear need.
@@ -21,7 +21,7 @@ Python 3.12 with FastAPI, Pydantic 2, Uvicorn, python-docx 1.1.2 and the standar
 ### Components
 | Module | Responsibility |
 |---|---|
-| backend/main.py | `create_app(db_path, extractor, renderer, drafter)` builds the FastAPI app, routes and loopback-only `TrustedHostMiddleware`, and serves `frontend/dist`. `/api/health` reports `phase: 5`, which Start-Nova.ps1 checks. Change both together. |
+| backend/main.py | `create_app(db_path, extractor, renderer, drafter)` builds the FastAPI app, routes and loopback-only `TrustedHostMiddleware`, and serves `frontend/dist`. `/api/health` reports `phase: 6`, which Start-Nova.ps1 checks. Change both together. |
 | backend/store.py | SQLite connection (`connect(write=True)` uses `BEGIN IMMEDIATE`, foreign keys on), schema setup and upgrade, jobs, decisions and settings. The default database is `%LOCALAPPDATA%\Nova\phase1-demo.sqlite3`. `NOVA_DB_PATH` overrides it. The file name is historical and holds real data. |
 | backend/migrations.py | `CURRENT_VERSION` and versioned schema steps. |
 | backend/backup.py | Verified backups, restore, and the CLI (`python -m backend.backup`). |
@@ -35,6 +35,8 @@ Python 3.12 with FastAPI, Pydantic 2, Uvicorn, python-docx 1.1.2 and the standar
 | backend/discovery_web.py | Optional paid OpenAI web search (Responses API `web_search`). Sends only role families and location, reserves the verified worst-case price, reconciles from returned usage and accepts links only from provider action metadata. |
 | backend/theirstack.py, backend/freshness.py | Phase 4B.1: the TheirStack client (credits, incremental search body, job mapping) and the original-publication evidence rules. |
 | backend/tracking.py | Phase 5 application tracking: the 13 statuses, a dated timeline with corrections (events are marked removed, never deleted), contacts and salary notes, the posting snapshot and score frozen when tracking starts, the exported documents frozen at submission, and follow-ups (done, snooze, dismiss, reopen). |
+| backend/analytics.py | Phase 6 read-only reporting: submission cohorts by date, rates with numerator, denominator and pending, days to first human response, posted salary bins, estimated time saved from editable baselines (stored in `settings`), and OpenAI cost and TheirStack credits kept separate. Filters: dates, job family (title matched to the discovery roles), source (first provider, else Manual entry) and score band. |
+| backend/privacy.py | Phase 6 read-only privacy scan of Git-tracked files, the runner log and backups. It reports locations, never values. `Test-Nova.ps1` runs it. |
 | backend/assistant.py | Phase 5 local interview prep and the read-only Ask Nova panel. Both use stored records only, cost nothing and call no model. |
 | backend/runner.py, Register-NovaTasks.ps1 | Headless `python -m backend.runner discover --scheduled` and `backup` for Windows Task Scheduler. The script shows status by default and registers tasks only with `-Action Register` plus a typed confirmation. |
 | backend/profile.py | Résumé profile items (name, contact, summary, skills, positions, engagements, projects, certifications, education) with pending, approved and rejected states. Importers for the template, the Markdown master inventory, Nova profile JSON (`nova_profile: 1`) and Open Badges credential JSON merge matching entries and keep the other sources as alternatives. |
@@ -155,4 +157,6 @@ The server binds to 127.0.0.1 only, with trusted-host checks. No secrets are sto
 | 2026-12-18 (Phase 4B) | TheirStack's free-plan data is licensed for "evaluating the Services". Use after 4B.2 needs the paid plan or TheirStack's confirmation. Each source row records TheirStack as the source. |
 | 2026-12-18 (Phase 5) | A job's current status is its latest timeline event by date. Submission is the earliest event past Saved and Résumé prepared (except Withdrawn), so drafts never count and skipped stages still count. Recording Applied adds one automatic follow-up 7 days later, and an employer response closes it. |
 | 2026-12-18 (Phase 5) | Interview prep and Ask Nova run locally without a model. They use stored jobs, evaluations, inventory facts and applications, and Ask Nova cites the records it used. Model-assisted versions are deferred; if added, they reuse the budget guard and evidence validation. |
+| 2026-12-18 (Phase 6) | Analytics has no schema change: it computes from the tracking, document, usage and credit tables on each request. A rejection is not a "human response", and an interview's response date is the earlier of its date and the day it was recorded. |
+| 2026-12-18 (Phase 6) | Off-device copies are an owner-run command (`Backup-Nova.ps1 -Action Copy`) to a folder the owner chooses. Nova verifies the copy, never overwrites, and refuses destinations inside its own backups folder. Nothing copies automatically. |
 | 2026-12-18 (Phase 4) | Scheduled backup rotation (7 daily, 4 weekly, 12 monthly) deletes only backups the schedule created, and only after the new one verifies. |

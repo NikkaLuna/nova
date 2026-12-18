@@ -5,11 +5,31 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 ## Current state • December 18, 2026
 - Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Do not revisit résumé pagination or whitespace; the owner made it an optional low-priority enhancement.
 - **Phase 4 discovery** (branch `phase-4-discovery`, last commit `c8d7f96`) is pending the owner's functional review. **Phase 4B.1 is provisionally approved**: live TheirStack discovery works with the owner's key. **4B.2 stays open** for real-world measurement. **4B.3 is deferred** until the owner approves it.
-- **Phase 5 tracking is implemented on branch `phase-5-tracking` and pending owner review.** The schema is **version 6**. On the next start the owner's Nova makes a verified `pre-migration-v5` backup, then adds the four tracking tables. Start-Nova.ps1 now expects health `phase: 5`, so stop the old session with Ctrl+C before starting.
-- No paid plan and no recurring charge without approval. **Phase 6 needs the owner's approval of Phase 5.**
+- **Phase 5 tracking is provisionally approved** (branch `phase-5-tracking`, `bd1081d`); the owner validates it through normal use. **Phase 6 is implemented on branch `phase-6-release` and pending owner review.** It makes no schema change. Health reports `phase: 6`, which Start-Nova.ps1 checks. The schema is **version 6**. On the next start the owner's Nova makes a verified `pre-migration-v5` backup, then adds the four tracking tables. Start-Nova.ps1 now expects health `phase: 5`, so stop the old session with Ctrl+C before starting.
+- No paid plan and no recurring charge without approval. All planned phases are now built; further work comes from RELEASE_NOTES.md enhancements or owner requests.
 - Paid web search and Windows tasks are off until the owner turns them on (Settings → Discovery, and `Register-NovaTasks.ps1 -Action Register`).
 
 ## Session log
+
+### 2026-12-18 · Claude Code · Phase 6 reporting and release
+The owner provisionally approved Phase 5, kept 4B.2 open and 4B.3 deferred, and asked for Phase 6.
+
+**Concerns raised:** no blockers. Two items need the owner: a real clean-machine install, and a destination for off-device copies. Both are in the RELEASE_NOTES.md checklist.
+
+**Completed**
+- `backend/analytics.py` with `GET /api/analytics` and `PUT /api/analytics/baselines`, and the Analytics page (`frontend/src/analytics.tsx`). It has stat tiles with counts and pending cases, plus single-hue bar charts, each with a table view.
+- `backend/privacy.py` (`python -m backend.privacy`, also run by Test-Nova.ps1).
+- `copy_backup()` with the `copy` CLI command and `Backup-Nova.ps1 -Action Copy -Destination`.
+- Test-Nova.ps1 now reports the TheirStack key status.
+- Health reports phase 6.
+- Docs: README (Analytics, backup copies, privacy check), RELEASE_NOTES.md (new), ARCHITECTURE (components and 2 decisions), TESTING, DEVELOPMENT_PLAN, CODEX_PROMPTS.
+- Commits on `phase-6-release`: `4d8c596` (code), then this commit (docs). No earlier branch was changed.
+
+**Tests:** 152 pytest (4 new), 15 Vitest, build, 11/11 Edge, and the 3 edited scripts parse with 0 errors in PS 5.1. The Analytics screenshot was reviewed and two text fixes made.
+
+**Note:** the first manual run of `python -m backend.privacy` read (read-only) the owner's default data folder (`%LOCALAPPDATA%\Nova` log and backup files) and found nothing. Nothing was opened as a database or changed. Tests use temporary folders only.
+
+**Open issues:** see RELEASE_NOTES.md "Known limitations" and "Possible future enhancements".
 
 ### 2026-12-18 · Claude Code · Phase 5 tracking
 The owner provisionally approved 4B.1 (live TheirStack works), kept 4B.2 open and authorized Phase 5 if it didn't depend on 4B.2.

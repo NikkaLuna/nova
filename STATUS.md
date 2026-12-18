@@ -1,6 +1,6 @@
 # Nova status
 
-Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner's functional review. **Phase 4B.1 is provisionally approved; 4B.2 measurement continues.** **Phase 5 (tracking) is implemented and pending review.** The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
+Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner's functional review. **Phase 4B.1 is provisionally approved; 4B.2 measurement continues.** **Phase 5 (tracking) is provisionally approved; the owner validates it in normal use. Phase 6 (reporting and release) is implemented and pending review.** RELEASE_NOTES.md lists owner checks, optional services, limitations and future enhancements. The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
 
 Nova serves the local dashboard, sample and manual jobs, screening, save/dismiss/restore, and decision history. Nova matches manual postings automatically on inventory import and on posting creation or updates. Approval is optional for matching. Evaluations that cite unreviewed entries are provisional and rejected facts are excluded. Evaluation reuse and simulated budget protections remain in place.
 
@@ -16,7 +16,13 @@ Add Job and Edit posting support on-demand URL analysis with editable extracted 
 - Any saved document without a Word file finishes when opened. Failure reasons are shown with a retry.
 - OpenAI tailoring is an optional Settings switch with local fallback.
 
-**Phase 5 (pending review).**
+**Phase 6 (pending review).**
+- **Analytics:** filters for dates, job family, source and score band. Every rate shows its counts and pending cases. Also days to first human response, posted salary with unknown pay kept separate, estimated time saved from editable baselines, and OpenAI cost and TheirStack credits shown separately.
+- **Privacy check:** a read-only scan, also run by Test-Nova.ps1.
+- **Backup copies:** `Backup-Nova.ps1 -Action Copy` copies a backup to another drive and verifies it there.
+- **Upgrades:** tested from every earlier schema version.
+
+**Phase 5 (provisionally approved).**
 - **Applications.** Track any real job: 13 statuses, corrections that keep history, skipped stages, contacts, salary notes, and the posting and submitted documents frozen at submission.
 - **Follow-ups on Home.** Done, snooze or dismiss. One is added automatically 7 days after Applied.
 - **Interviews.** Dates come from the application timelines, with a free local prep sheet on demand.
@@ -46,7 +52,13 @@ Backups are verified, uniquely named local copies of the database and the docume
 
 ## Verification (December 18, 2026)
 
-Phase 5 (latest):
+Phase 6 (latest):
+- `python -m pytest -q` passed 152 tests, including 4 new in tests/test_release.py.
+- `npm.cmd test` passed 15 tests. `npm.cmd run build` passed. `npm.cmd run test:browser` passed 11 Edge tests, including Analytics.
+- PowerShell 5.1 parses Test-Nova.ps1, Backup-Nova.ps1 and Start-Nova.ps1 with 0 errors.
+- Privacy check on this repository: no findings.
+
+Phase 5:
 - `python -m pytest -q` passed 148 tests, including 6 new in tests/test_tracking.py.
 - `npm.cmd test` passed 13 tests. `npm.cmd run build` passed. `npm.cmd run test:browser` passed 10 Edge tests, including the new tracking flow.
 
@@ -94,4 +106,4 @@ Phase 3:
 
 ## Next prompt
 
-The owner reviews Phase 5 (and Phase 4 functionally) while 4B.2 measurement continues on the free tier. Phase 6 (reporting and release) is next after approval. Do not build 4B.3 or activate paid plans without approval.
+The owner reviews Phase 6 and works through the checklist in RELEASE_NOTES.md, including a real clean install and an off-device backup copy. 4B.2 measurement continues on the free tier. 4B.3 and any paid plan need explicit approval. After that, choose enhancements from RELEASE_NOTES.md as needed.

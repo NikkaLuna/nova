@@ -1,8 +1,8 @@
-# Nova · Phase 5
+# Nova · Phase 6
 
 Nova is a local Windows dashboard for reviewing career opportunities. The offline demo starts with synthetic jobs, including eligible roles, excluded roles and postings that need more evidence. It runs in your browser and stores decisions on your computer.
 
-If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of it first. Your jobs, decisions, inventory and evaluations carry over. Run Setup once after updating, because Phase 3 adds the python-docx package. Phase 4 upgrades the database to version 4 the same way, after its own verified backup. Phase 5 upgrades it to version 6, also after a verified backup.
+If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of it first. Your jobs, decisions, inventory and evaluations carry over. Run Setup once after updating, because Phase 3 adds the python-docx package. Phase 4 upgrades the database to version 4 the same way, after its own verified backup. Phase 5 upgrades it to version 6, also after a verified backup. Phase 6 adds no database changes. RELEASE_NOTES.md lists the checks to do on your own computer, the optional paid services and the known limitations.
 
 ## Launch on Windows
 
@@ -127,9 +127,15 @@ How it behaves:
 
 Templates and generated files are stored in `%LOCALAPPDATA%\Nova\phase1-demo-documents` and are included in every backup.
 
+## See how your search is going (Phase 6)
+Open **Analytics** to see your real records only; sample jobs are excluded. Filter by dates, job family, source and score band.
+- **Applications.** Each submitted application counts once, on its submission date, and drafts never count. Every rate shows its counts and pending cases, for example "1 of 2 (50%) · 1 pending". This covers screening or interview rate, any human response, rejections, and days to first human response. With fewer than 20 applications, Nova reminds you these are early signals.
+- **Postings.** The posted-salary distribution, with postings that show no pay counted separately.
+- **Effort and cost.** Estimated time saved uses your own minutes per task, which you can edit; it's an estimate, not a measurement. OpenAI spending and TheirStack credits are shown separately.
+
 ## Back up and restore
 
-Nova keeps backups on this computer in a `backups` folder beside its database (`%LOCALAPPDATA%\Nova\backups` by default). Each backup includes the database plus your stored templates and exported documents. Each backup is a new folder named with the date and time, so a backup never replaces an earlier one. Nova checks every backup when it makes it: file checksums, database integrity, schema version and record counts. Nova also makes a backup automatically before it upgrades your database. These copies are on the same disk, so also copy the `backups` folder to a USB drive or cloud folder from time to time.
+Nova keeps backups on this computer in a `backups` folder beside its database (`%LOCALAPPDATA%\Nova\backups` by default). Each backup includes the database plus your stored templates and exported documents. Each backup is a new folder named with the date and time, so a backup never replaces an earlier one. Nova checks every backup when it makes it: file checksums, database integrity, schema version and record counts. Nova also makes a backup automatically before it upgrades your database. These copies are on the same disk, so also copy backups to another drive from time to time (see **Copy a backup to another drive** below).
 
 **Make a backup.** Open **Settings → Backups** and click **Back up now**, or run this in PowerShell from the project folder:
 
@@ -138,6 +144,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Backup-Nova.ps1 -Actio
 ```
 
 **See and check backups.** Use `-Action List` to see names, dates and record counts. Use `-Action Verify -Name <backup name>` (or **Verify** in Settings) to recheck one.
+
+**Copy a backup to another drive.** A disk failure would take same-disk backups with it. Plug in a USB drive (or choose a synced cloud folder) and run, for example:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Backup-Nova.ps1 -Action Copy -Name <backup name> -Destination E:\NovaBackups
+```
+
+Nova checks the backup, copies it, then checks the copy again at the destination. It never overwrites an existing folder, and it removes a copy that fails its check. The backup contains your career data and documents, so keep the drive or folder private.
 
 **Restore a backup.** Restoring replaces your current Nova data, so it only runs while Nova is stopped and only after you confirm.
 
@@ -155,7 +169,7 @@ If Nova runs on a different port, add `-Port <number>` so the script can confirm
 
 ## Diagnose or run tests
 
-To see the local service status, build status, database path, latest backup, scheduled tasks and the last discovery run, run this from a second PowerShell window.
+To see the local service status, build status, database path, latest backup, scheduled tasks, key status and the last discovery run, run this from a second PowerShell window. It also runs a read-only **privacy check**. The check looks for API keys or private files (databases, résumés, logs) in what Git tracks, in Nova's log and in your backups. It names the files involved, never the secret itself. You can run it alone with `.\.venv\Scripts\python.exe -m backend.privacy`.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-Nova.ps1
