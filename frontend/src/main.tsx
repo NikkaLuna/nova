@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ArrowUpRight, BarChart3, Bookmark, BriefcaseBusiness, CalendarDays, ChevronDown, Circle, CircleDot,
-  ClipboardList, Flag, Folder, House, Plus, Search, Send, Settings as SettingsIcon,
+  ArrowUpRight, BarChart3, Bookmark, BriefcaseBusiness, CalendarDays, Circle, CircleDot,
+  ClipboardList, Flag, Folder, House, Plus, Search, Settings as SettingsIcon,
 } from "lucide-react";
 import { Backups } from "./backups";
 import { Constellation, Moon, Orbit } from "./celestial";
@@ -10,6 +10,7 @@ import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, ty
 import { DocumentsPage, ResumeSettings } from "./documents";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
+import { ApplicationsPage, AskNova, FollowUps, InterviewsPage, TrackApplication, upcomingInterviews, type TrackingOverview } from "./tracking";
 import {
   api, centralDate, filters, freshnessLabel, greeting, salary, selectJobs, shortlistEligible, status,
   type Dashboard, type Filter, type Job, type JobInput, type Preferences, type Sort,
@@ -20,16 +21,16 @@ const navigation = [
   { id: "home", label: "Home", icon: House, enabled: true },
   { id: "opportunities", label: "Opportunities", icon: Search, enabled: true },
   { id: "saved", label: "Saved", icon: Bookmark, enabled: true },
-  { id: "applications", label: "Applications", icon: ClipboardList },
-  { id: "interviews", label: "Interviews", icon: CalendarDays },
+  { id: "applications", label: "Applications", icon: ClipboardList, enabled: true },
+  { id: "interviews", label: "Interviews", icon: CalendarDays, enabled: true },
   { id: "documents", label: "Documents", icon: Folder, enabled: true },
   { id: "experience", label: "Professional Experience", icon: BriefcaseBusiness, enabled: true },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "settings", label: "Settings", icon: SettingsIcon, enabled: true },
 ] as const;
 
-type Page = "home" | "opportunities" | "saved" | "documents" | "experience" | "settings";
-const validPages: Page[] = ["home", "opportunities", "saved", "documents", "experience", "settings"];
+type Page = "home" | "opportunities" | "saved" | "applications" | "interviews" | "documents" | "experience" | "settings";
+const validPages: Page[] = ["home", "opportunities", "saved", "applications", "interviews", "documents", "experience", "settings"];
 const currentPage = () => validPages.find(page => page === location.hash.slice(1).split("/")[0]) ?? "home";
 
 /** "#documents/<job id>/<kind>" opens or creates a tailored document for that job. */
@@ -79,7 +80,7 @@ function JobCard({ job, open, featured = false, showStatus = false }: {
         aria-label={`${score}% match, ${scoreLabel.toLowerCase()}`}>{score}% match</span>}
     </div>
     {showStatus && <p className="list-status"><span>{status(job)}</span>
-      {job.state === "saved" && <span> · Saved</span>} · {job.synthetic ? "Sample job" : job.freshness ? "Discovered" : "Manual entry"}
+      {job.state === "saved" && <span> · Saved</span>}{job.application && <span> · {job.application.label}</span>} · {job.synthetic ? "Sample job" : job.freshness ? "Discovered" : "Manual entry"}
       {job.freshness && <span className={`freshness ${job.freshness.status}`}> · {freshnessLabel(job)}</span>}</p>}
     {featured && <>
       {job.rationale && <p className="rationale">{job.rationale}</p>}
@@ -94,25 +95,10 @@ function JobCard({ job, open, featured = false, showStatus = false }: {
   </article>;
 }
 
-function AskPreview() {
-  return <details className="ask card" open>
-    <summary><Orbit /><h2>Ask Nova</h2><span className="preview-label">Preview</span><ChevronDown size={19} /></summary>
-    <div className="ask-inner">
-      <div className="bubble question">Which job should I look at first?</div>
-      <div className="bubble answer">I’d start with Northline Labs. The sample profile covers both Python and LLM integration. Ask how often you’d be on call.</div>
-      <div className="suggestions" aria-label="Example Ask Nova prompts">
-        <button className="outline" disabled>Compare the top two</button>
-        <button className="outline" disabled>Show me the gaps</button>
-      </div>
-      <div className="ask-input"><span>Ask Nova…</span><span className="send"><Send /></span></div>
-      <span className="sr-only">Example conversation. Chat is available in a later phase.</span>
-    </div>
-  </details>;
-}
-
-function Home({ data, add, open, showRecommended, discovery, runNow, busy }: {
+function Home({ data, add, open, showRecommended, discovery, runNow, busy, tracking, trackingChanged }: {
   data: Dashboard; add: () => void; open: (job: Job) => void; showRecommended: () => void;
   discovery?: DiscoveryOverview; runNow: () => void; busy: boolean;
+  tracking?: TrackingOverview; trackingChanged: () => Promise<void>;
 }) {
   const hasPersonalEvaluation = data.jobs.some(job => !job.synthetic && job.evaluation);
   const rankedJobs = data.jobs.filter(job => job.synthetic !== hasPersonalEvaluation && shortlistEligible(job));
@@ -132,8 +118,9 @@ function Home({ data, add, open, showRecommended, discovery, runNow, busy }: {
     <div className="tiles" aria-label="Dashboard totals">
       <button className="tile sage" onClick={showRecommended}><Orbit /><span className="tile-number"><strong>{shortlist.length}</strong>Strong matches</span></button>
       <a className="tile mauve" href="#saved"><Bookmark /><span className="tile-number"><strong>{savedCount}</strong>Saved</span></a>
-      <div className="tile blue"><CalendarDays /><span className="tile-number"><strong>0</strong>Interviews</span></div>
+      <a className="tile blue" href="#interviews"><CalendarDays /><span className="tile-number"><strong>{upcomingInterviews(tracking).length}</strong>Interviews</span></a>
     </div>
+    <FollowUps overview={tracking} changed={trackingChanged} />
     <div className="dashboard-grid">
       <section aria-labelledby="shortlist">
         <div className="section-heading"><h2 id="shortlist">Today’s shortlist</h2>
@@ -150,7 +137,7 @@ function Home({ data, add, open, showRecommended, discovery, runNow, busy }: {
             <JobCard key={job.id} job={job} open={() => open(job)} showStatus />)}</div>
         </section>}
       </section>
-      <AskPreview />
+      <AskNova jobs={data.jobs} open={open} />
     </div>
   </>;
 }
@@ -228,6 +215,7 @@ function App() {
   const [hash, setHash] = useState(location.hash);
   const [data, setData] = useState<Dashboard>();
   const [discovery, setDiscovery] = useState<DiscoveryOverview>();
+  const [tracking, setTracking] = useState<TrackingOverview>();
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, setSelection] = useState<string>();
   const [form, setForm] = useState<"add" | "edit">();
@@ -241,8 +229,9 @@ function App() {
     const next = await api<Dashboard>("/dashboard");
     setData({ ...next, jobs: next.jobs.map(job => ({
       ...job, evaluation: next.evaluations[job.id], evaluationDeferred: next.deferred_evaluations[job.id],
-      freshness: next.freshness?.[job.id],
+      freshness: next.freshness?.[job.id], application: next.applications?.[job.id],
     })) });
+    void api<TrackingOverview>("/applications").then(setTracking).catch(() => setTracking(undefined));
   }
 
   // Reading discovery state never starts a run. Only Run now and the scheduled runner do.
@@ -267,8 +256,8 @@ function App() {
       setPage(currentPage());
       setHash(location.hash);
       setNotice("");
-      // Tailoring links in a job dialog open Documents; other navigation keeps the dialog as before.
-      if (currentPage() === "documents") { setSelection(undefined); setForm(undefined); }
+      // Links in a job dialog to Documents or Applications close it; other navigation keeps the dialog as before.
+      if (["documents", "applications", "interviews"].includes(currentPage())) { setSelection(undefined); setForm(undefined); }
     };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
@@ -329,7 +318,9 @@ function App() {
         {notice && !selected && !form && <p className="notice" role="status">{notice}</p>}
         {loading && !data && <p className="loading" role="status">Loading Nova…</p>}
         {data && page === "home" && <Home data={data} add={add} open={open} showRecommended={showRecommended}
-          discovery={discovery} runNow={() => void runNow()} busy={busy} />}
+          discovery={discovery} runNow={() => void runNow()} busy={busy} tracking={tracking} trackingChanged={refresh} />}
+        {data && page === "applications" && <ApplicationsPage changed={refresh} />}
+        {data && page === "interviews" && <InterviewsPage />}
         {data && (page === "opportunities" || page === "saved") && <Listings key={page}
           jobs={page === "saved" ? data.jobs.filter(job => job.state === "saved") : data.jobs}
           saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open} />}
@@ -350,6 +341,7 @@ function App() {
             await refresh();
             setNotice(action === "save" ? "Job saved." : action === "dismiss" ? "Job dismissed." : "Job restored for review.");
           })} />}
+      {!form && selected && <TrackApplication key={selected.id} job={selected} tracked={selected.application} changed={refresh} />}
     </Modal>}
   </div>;
 }

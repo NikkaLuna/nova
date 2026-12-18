@@ -1,8 +1,8 @@
-# Nova · Phase 4
+# Nova · Phase 5
 
 Nova is a local Windows dashboard for reviewing career opportunities. The offline demo starts with synthetic jobs, including eligible roles, excluded roles and postings that need more evidence. It runs in your browser and stores decisions on your computer.
 
-If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of it first. Your jobs, decisions, inventory and evaluations carry over. Run Setup once after updating, because Phase 3 adds the python-docx package. Phase 4 upgrades the database to version 4 the same way, after its own verified backup.
+If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of it first. Your jobs, decisions, inventory and evaluations carry over. Run Setup once after updating, because Phase 3 adds the python-docx package. Phase 4 upgrades the database to version 4 the same way, after its own verified backup. Phase 5 upgrades it to version 6, also after a verified backup.
 
 ## Launch on Windows
 
@@ -44,6 +44,14 @@ Open **Add job**, paste the public posting URL, and click **Analyze job**. Revie
 URL analysis needs internet access. Nova tries the public job APIs for Greenhouse, Lever and Ashby. Other public pages can work through JobPosting metadata or readable HTML when the site permits retrieval. If Nova cannot retrieve a posting, open **Enter manually** and paste the description. Unknown pay, eligibility and other missing facts stay unknown. Nova can recognize repeat URLs, including supported board aliases and common tracking parameters. Separate listings with different identifiers can still require manual comparison.
 
 The default analysis path makes no OpenAI requests. An optional extraction fallback can recover some explicit requirements from public posting text. It sends only bounded public posting excerpts and uses Nova’s shared budget guard. To opt in, install `requirements-extraction.txt` in Nova’s virtual environment, supply `OPENAI_API_KEY` in the local launch environment, and set `NOVA_ENABLE_OPENAI_EXTRACTION=1` before starting Nova. Review the pinned model’s current rates before opting in. Private inventory and scoring stay local. The paid fallback has mock test coverage.
+
+## Track applications and prepare for interviews (Phase 5)
+- **Start tracking.** Open a job and use **Track application**: choose a status and date, then **Start tracking**. Choose **Applied** only after you've submitted; Saved and Résumé prepared never count as applied.
+- **Timeline.** In **Applications**, add each new status. Skipping stages is fine, and interviews can have future dates. **Correct** fixes a date or note, and **Remove** crosses out a mistake but keeps it on record. You can also store contacts, salary discussions and notes.
+- **Submitted documents.** When you mark Applied, Nova keeps the exported résumé and cover letter that exist then. Later edits never change them, and **Download submitted file** gets them back.
+- **Follow-ups.** Nova adds one follow-up 7 days after Applied, and closes it when the employer responds. Add your own any time. Due follow-ups appear on Home with **Done**, **Snooze 3 days** and **Dismiss**.
+- **Interviews.** This page lists interview dates from your timelines. **Prepare** builds a free, local prep sheet: likely questions, STAR prompts from your own inventory facts (never invented results), gaps to prepare for, practice problems, questions to ask and negotiation notes. Company research isn't included; the sheet says so.
+- **Ask Nova** (on Home) answers questions such as "Which job should I look at first?", "Compare the top two", "Show me the gaps" or "How are my applications going?" from your saved records, and links the records it used. It can't change anything and makes no paid calls.
 
 ## Find new jobs automatically (Phase 4)
 

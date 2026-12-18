@@ -24,5 +24,7 @@ Status (Dec 18, 2026): implemented on `phase-4-discovery`, pending owner review.
 ## 5 · Applications
 Implement phase 5 including every approved status, dashboard reminders, interview preparation and a collapsible Ask Nova panel. Verify read-only chat and the separation between drafts and applications.
 
+Status (Dec 18, 2026): implemented locally on `phase-5-tracking`, pending owner review. See DEVELOPMENT_HANDOFF.md.
+
 ## 6 · Release
 Implement phase 6. Run the full regression suite, verified staged backup round-trip, failure cases and startup checks. Document setup and recovery in plain English. List remaining real-device tests, optional provider activation steps and any unverified limitations. Do not publish or activate services.

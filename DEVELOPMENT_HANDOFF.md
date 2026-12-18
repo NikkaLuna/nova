@@ -4,12 +4,33 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 
 ## Current state • December 18, 2026
 - Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Do not revisit résumé pagination or whitespace; the owner made it an optional low-priority enhancement.
-- **Phase 4 discovery is implemented on branch `phase-4-discovery` and pending the owner's functional review. Do not start Phase 5 until the owner approves it.**
-- The schema is **version 4**. On the next start the owner's Nova makes a verified `pre-migration-v3` backup, then adds the two discovery tables. Start-Nova.ps1 now expects health `phase: 4`, so stop the old session with Ctrl+C before starting.
-- **Phase 4B.1 is implemented and pending owner review** (schema v5). 4B.2 (measure on the free tier) needs the owner's TheirStack key. **4B.3 (email alerts) and Phase 5 need explicit approval.** No paid plan, and no recurring charge without approval.
+- **Phase 4 discovery** (branch `phase-4-discovery`, last commit `c8d7f96`) is pending the owner's functional review. **Phase 4B.1 is provisionally approved**: live TheirStack discovery works with the owner's key. **4B.2 stays open** for real-world measurement. **4B.3 is deferred** until the owner approves it.
+- **Phase 5 tracking is implemented on branch `phase-5-tracking` and pending owner review.** The schema is **version 6**. On the next start the owner's Nova makes a verified `pre-migration-v5` backup, then adds the four tracking tables. Start-Nova.ps1 now expects health `phase: 5`, so stop the old session with Ctrl+C before starting.
+- No paid plan and no recurring charge without approval. **Phase 6 needs the owner's approval of Phase 5.**
 - Paid web search and Windows tasks are off until the owner turns them on (Settings → Discovery, and `Register-NovaTasks.ps1 -Action Register`).
 
 ## Session log
+
+### 2026-12-18 · Claude Code · Phase 5 tracking
+The owner provisionally approved 4B.1 (live TheirStack works), kept 4B.2 open and authorized Phase 5 if it didn't depend on 4B.2.
+
+**Dependency check:** none. Tracking, reminders, interview prep and Ask Nova use stored jobs, documents, evaluations and facts, whatever source found the job. The only touchpoint is that submitted jobs now stay out of the Home shortlist, which works the same for every source.
+
+**Completed**
+- Schema v6, `backend/tracking.py`, `backend/assistant.py`, and the routes listed in ARCHITECTURE.md ("Tracking as implemented", plus 2 decision rows).
+- UI (`frontend/src/tracking.tsx`): Track application in the job dialog; Applications page (timeline with Correct and Remove, add status, follow-ups, contacts and notes, submitted documents); Interviews page with Prepare; Home follow-ups and the interview count; a working read-only Ask Nova panel.
+- Fix: links from the job dialog to Applications or Interviews now close the dialog.
+- Recovery commit `19df37d` (backend), then this commit, both on `phase-5-tracking`. The earlier branches are unchanged.
+
+**Tests:** 148 pytest (6 new), 13 Vitest, build, 10/10 Edge. No paid calls, and the owner's data was untouched.
+
+**Open issues and options**
+- Ask Nova is rule-based, with a fixed set of intents.
+- Interview prep has no company research.
+- An opt-in OpenAI version of either would need the budget guard and evidence validation (cited fact IDs, no new numbers), as `openai_drafting.py` does.
+- Offering "Résumé prepared" automatically after an export is not done; the owner sets each status.
+
+**Owner steps:** stop Nova (Ctrl+C) and start it again. It backs up and upgrades to v6. Open a job, use Track application, then try Applications, Interviews and Ask Nova.
 
 ### 2026-12-18 · Claude Code · Phase 4B.1 TheirStack primary discovery
 The owner conditionally approved the hybrid architecture in stages, using TheirStack's free tier only, with email deferred and Deep Research excluded.

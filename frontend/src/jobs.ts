@@ -47,6 +47,7 @@ export interface Job extends JobInput {
   evaluation?: Summary;
   evaluationDeferred?: string;
   freshness?: Freshness;
+  application?: { id: string; stage: string; label: string; submitted_on: string | null };
   rationale: string | null;
   warning: string | null;
   history: { action: string; recorded_at: string; note: string }[];
@@ -71,6 +72,7 @@ export interface Dashboard {
   evaluations: Record<string, Summary>;
   deferred_evaluations: Record<string, string>;
   freshness?: Record<string, Freshness>;
+  applications?: Record<string, NonNullable<Job["application"]>>;
 }
 
 export type Filter = "all" | "fresh" | "freshness_unverified" | "recommended" | "worth_reviewing" | "stretch" | "eligible" | "review" | "incomplete" | "excluded" | "dismissed" | "sample" | "manual";
@@ -83,9 +85,10 @@ export const filters: Record<Filter, string> = {
   dismissed: "Dismissed", sample: "Sample jobs", manual: "Manual entries",
 };
 
-/** Discovered jobs reach the shortlist only with proven 48-hour freshness. Manual entries are unaffected. */
+/** Discovered jobs reach the shortlist only with proven 48-hour freshness. Manual entries are unaffected.
+ * Jobs you have already applied to stay out of fresh results. */
 export function shortlistEligible(job: Job) {
-  return !job.freshness || job.freshness.status === "qualified";
+  return (!job.freshness || job.freshness.status === "qualified") && !job.application?.submitted_on;
 }
 
 export function freshnessLabel(job: Job) {

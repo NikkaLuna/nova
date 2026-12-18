@@ -1,6 +1,6 @@
 # Nova status
 
-Phases 1–3 are complete and approved. **Phase 4 (discovery) is implemented and pending the owner's review.** The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
+Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner's functional review. **Phase 4B.1 is provisionally approved; 4B.2 measurement continues.** **Phase 5 (tracking) is implemented and pending review.** The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
 
 Nova serves the local dashboard, sample and manual jobs, screening, save/dismiss/restore, and decision history. Nova matches manual postings automatically on inventory import and on posting creation or updates. Approval is optional for matching. Evaluations that cite unreviewed entries are provisional and rejected facts are excluded. Evaluation reuse and simulated budget protections remain in place.
 
@@ -16,7 +16,14 @@ Add Job and Edit posting support on-demand URL analysis with editable extracted 
 - Any saved document without a Word file finishes when opened. Failure reasons are shown with a retry.
 - OpenAI tailoring is an optional Settings switch with local fallback.
 
-**Phase 4B.1 (pending review).** One-time setup in Settings → Discovery:
+**Phase 5 (pending review).**
+- **Applications.** Track any real job: 13 statuses, corrections that keep history, skipped stages, contacts, salary notes, and the posting and submitted documents frozen at submission.
+- **Follow-ups on Home.** Done, snooze or dismiss. One is added automatically 7 days after Applied.
+- **Interviews.** Dates come from the application timelines, with a free local prep sheet on demand.
+- **Ask Nova.** A read-only panel that answers from your records and cites them.
+- **No cost.** No new paid calls.
+
+**Phase 4B.1 (provisionally approved).** One-time setup in Settings → Discovery:
 - Confirm the target roles.
 - Add a free TheirStack API key, which covers LinkedIn, Indeed and company career sites.
 - Choose the schedule and credit limits. Defaults: daily, 10 per check, 350 a month.
@@ -38,6 +45,10 @@ After that:
 Backups are verified, uniquely named local copies of the database and the documents folder with SHA-256 manifests. They are made from Settings, from `Backup-Nova.ps1`, automatically before any database upgrade, or daily once scheduling is registered. Restore runs only offline with explicit approval.
 
 ## Verification (December 18, 2026)
+
+Phase 5 (latest):
+- `python -m pytest -q` passed 148 tests, including 6 new in tests/test_tracking.py.
+- `npm.cmd test` passed 13 tests. `npm.cmd run build` passed. `npm.cmd run test:browser` passed 10 Edge tests, including the new tracking flow.
 
 Phase 4B.1 (latest):
 - `python -m pytest -q` passed 142 tests, including 7 new in tests/test_discovery_theirstack.py.
@@ -72,6 +83,8 @@ Phase 3:
 - TheirStack is tested only with a fake transport, and the first real request will use the owner's free credits. Its posting dates are day-only with an undocumented timezone, so some genuinely fresh postings from the previous day appear as unverified. Free-plan data is licensed for evaluation only.
 - Employer boards can't prove freshness, because none documents an original publication date.
 - Email alerts (4B.3) and Dice coverage are not built.
+- Interview prep and Ask Nova are local and rule-based. Ask Nova understands a fixed set of question types, and interview prep does no company research. Model-assisted versions are not built.
+- Follow-ups appear only in the dashboard; there are no notifications, by design.
 - Paid web search is tested only with a fake client. The first real search should be watched in Settings → Budget.
 - Passive mode's separate salary and fit thresholds are not built yet; passive changes only the schedule.
 - Records without a strong identifier (board posting ID or a specific URL) are never merged automatically.
@@ -81,4 +94,4 @@ Phase 3:
 
 ## Next prompt
 
-The owner reviews Phase 4 and Phase 4B.1. Once a TheirStack key is set, run Phase 4B.2: measure coverage, freshness, relevant volume and projected credits from the Settings → Discovery report. Do not build 4B.3 (email) or start Phase 5 without approval.
+The owner reviews Phase 5 (and Phase 4 functionally) while 4B.2 measurement continues on the free tier. Phase 6 (reporting and release) is next after approval. Do not build 4B.3 or activate paid plans without approval.

@@ -19,7 +19,7 @@ test("dashboard matches the reference structure and respects reduced motion", as
   await expect(page.getByText("5Strong matches")).toBeVisible();
   await expect(page.getByRole("button", { name: "Run now" })).toBeEnabled();
   await expect(page.getByText("Discovery has not run yet.")).toBeVisible();
-  await expect(page.locator(".ask").getByText("Preview")).toBeVisible();
+  await expect(page.locator(".ask").getByText("Read-only")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add job" })).toHaveCSS("transition-duration", "0s");
   await expect(page.locator(".shimmer")).toHaveCSS("animation-name", "none");
   await expect(page.locator(".twinkle").first()).toHaveCSS("animation-name", "none");
@@ -210,7 +210,7 @@ test("generate a finished résumé in one click after a one-time setup", async (
   await page.getByRole("button", { name: "Tailoring Fixture Engineer", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Save job" }).click();
-  await expect(dialog.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(dialog.locator(".badge").getByText("Saved", { exact: true })).toBeVisible();
   await dialog.getByRole("link", { name: "Generate résumé" }).click();
 
   // First time only: choose the template, then one confirmation covers the profile and the trusted inventory.
@@ -301,4 +301,45 @@ test("Run now explains missing sources and discovery settings save without runni
   await panel.getByRole("button", { name: "Save discovery settings" }).click();
   await expect(page.locator(".mode span")).toHaveText("Discovery not set up");
   expect(nonlocal).toEqual([]);
+});
+
+test("track an application from the job dialog, follow up, prepare and ask Nova", async ({ page }) => {
+  await page.goto("/");
+  const ask = page.locator(".ask");
+  await ask.getByRole("button", { name: "Which job should I look at first?" }).click();
+  await expect(ask.locator(".citations button").first()).toBeVisible();
+  const created = await page.request.post("/api/jobs", { data: {
+    title: "Tracked Fixture Engineer", company: "Fixture Tracking Co", url: "https://example.invalid/tracked",
+    description: "Build Python APIs. On-call one week a quarter.", workplace: "remote", texas: "allowed",
+    employment: "permanent", salary_min: 12000000, salary_max: 14000000,
+  } });
+  const jobId = (await created.json()).id;
+  await page.goto("/#opportunities");
+  await page.reload();
+  await page.getByRole("button", { name: "Tracked Fixture Engineer" }).click();
+  const jobDialog = page.getByRole("dialog");
+  await expect(jobDialog.getByRole("heading", { name: "Track application" })).toBeVisible();
+  await jobDialog.getByLabel("Status").selectOption("applied");
+  await jobDialog.getByRole("button", { name: "Start tracking" }).click();
+  await expect(jobDialog.getByText("Applied · submitted", { exact: false })).toBeVisible();
+  await jobDialog.getByRole("link", { name: "Open in Applications" }).click();
+  const card = page.locator(".application").filter({ hasText: "Tracked Fixture Engineer" });
+  await card.locator("summary").click();
+  await expect(card.getByText("Follow up if you have not heard back")).toBeVisible();
+  await card.getByLabel("Status").selectOption("phone_screening");
+  await card.getByRole("button", { name: "Add status" }).click();
+  await expect(card.locator(".stage-chip")).toHaveText("Phone screening");
+  await card.getByLabel("Contacts").fill("Sam, recruiter");
+  await card.getByRole("button", { name: "Save notes" }).click();
+  await expect(card.getByText("Notes saved.")).toBeVisible();
+  await page.goto("/#interviews");
+  await page.getByRole("button", { name: "Prepare" }).click();
+  await page.getByText("Preparation sheet").click();
+  await expect(page.getByText("no verified research", { exact: false })).toBeVisible();
+  await expect(page.getByText("on-call work", { exact: false })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText("1Interviews")).toBeVisible();
+  await page.locator(".ask").getByRole("button", { name: "How are my applications going?" }).click();
+  await expect(page.locator(".ask").getByText("submitted 1 application", { exact: false })).toBeVisible();
+  expect(jobId).toBeTruthy();
 });
