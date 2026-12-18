@@ -1,22 +1,32 @@
-"""Public discovery orchestration shared by the dashboard and the Windows runner."""
+"""Discovery orchestration shared by the dashboard and the Windows runner.
+
+Sources: TheirStack (primary, Phase 4B), employer boards Nova finds automatically from TheirStack results,
+optional manual boards (Advanced Settings) and optional OpenAI web search. Every source row records the
+evidence interval for the posting's original publication (see freshness.py). A finding known to be older
+than 48 hours never becomes a job; one whose age cannot be established is kept as freshness-unverified.
+"""
 import json
 import os
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
+from statistics import median
+from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from .budget import CENTRAL
+from . import freshness
+from .budget import CENTRAL, periods
 from .discovery_web import MAX_CENTS, WebSearch
 from .evaluation import Matching
 from .job_urls import Board, board_for
-from .posting_extraction import PostingExtractor, board_data, date_value, expired, normalize_job
+from .posting_extraction import PostingExtractor, board_data, expired, normalize_job
 from .public_fetch import https_parts, RetrievalError
 from .screening import JobInput, Result, screen
 from .store import Store, timestamp
+from .theirstack import TheirStack, TheirStackError, job_data, search_body
 
 
 ROLES = ("Applied AI Engineer", "Python Backend Engineer", "AI Automation Engineer",
@@ -24,25 +34,58 @@ ROLES = ("Applied AI Engineer", "Python Backend Engineer", "AI Automation Engine
 FEED_TITLE = re.compile(r"\b(ai|llm|python|back.?end|integration|data|technical lead|software engineer)\b", re.I)
 SEARCH_LIMIT = 8
 FEED_LIMIT = 12
+AUTO_BOARD_MAX = 300
+BOARDS_PER_RUN = 40
+THEIRSTACK_GAP = timedelta(minutes=60)
+SEEN_DAYS = 4
+LIMITATIONS = [
+    "TheirStack posting dates are day-only with an undocumented timezone, so Nova counts from the earliest "
+    "plausible time (00:00 at UTC+14). Some postings from the previous day will show as unverified.",
+    "Employer boards do not document an original publication date. Their dates can only show that a posting "
+    "is too old, never that it is fresh.",
+    "TheirStack's free plan returns at most 25 jobs per request and licenses its data for evaluation.",
+    "Dice is not confirmed in TheirStack's sources. Email alerts (Phase 4B.3) are not built.",
+]
 
 
 class Feed(BaseModel):
-    provider: str = "Greenhouse"
-    board: str = Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")
+    provider: Literal["Greenhouse", "Ashby", "Lever"] = "Greenhouse"
+    board: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,100}$")
+    company: str | None = Field(default=None, max_length=160, exclude=True)  # Known for boards found automatically.
 
     def endpoint(self) -> str:
         if self.provider == "Greenhouse":
             return f"https://boards-api.greenhouse.io/v1/boards/{self.board}/jobs?content=true"
         if self.provider == "Ashby":
             return f"https://api.ashbyhq.com/posting-api/job-board/{self.board}?includeCompensation=true"
-        raise ValueError("Choose Greenhouse or Ashby for employer feeds.")
+        return f"https://api.lever.co/v0/postings/{self.board}?mode=json"
 
 
 class DiscoverySettings(BaseModel):
-    feeds: list[Feed] = Field(default_factory=list, max_length=6)
+    roles: list[str] = Field(default_factory=lambda: list(ROLES), min_length=1, max_length=12)
+    preferences_confirmed_at: str | None = None
+    theirstack: bool = False
+    theirstack_schedule: Literal["twice_daily", "daily", "manual"] = "daily"
+    monthly_credit_cap: int = Field(default=350, ge=0, le=1_000_000)
+    credits_per_run: int = Field(default=10, ge=1, le=500)
+    free_check_hours: Literal[0, 1, 2, 4] = 2
+    auto_boards: bool = True
+    feeds: list[Feed] = Field(default_factory=list, max_length=50)
     paid_search: bool = False
     keep_for_writing_cents: int = Field(default=20, ge=0, le=100)
     keep_for_afternoon_cents: int = Field(default=MAX_CENTS, ge=0, le=100)
+
+    @field_validator("roles")
+    @classmethod
+    def clean_roles(cls, roles: list[str]) -> list[str]:
+        cleaned = []
+        for role in roles:
+            role = " ".join(role.split())
+            if not 2 <= len(role) <= 60 or "," in role:
+                raise ValueError("Each target role needs 2–60 characters and no commas.")
+            if role.casefold() not in {item.casefold() for item in cleaned}:
+                cleaned.append(role)
+        return cleaned
 
 
 @dataclass
@@ -52,6 +95,7 @@ class Finding:
     availability: str
     draft: JobInput | None = None
     notes: tuple[str, ...] = ()
+    evidence: freshness.Evidence = field(default_factory=freshness.Evidence)
 
 
 @contextmanager
@@ -86,30 +130,38 @@ def latest_slot(now: datetime, mode: str) -> datetime:
     raise AssertionError("A due slot always exists within eight days.")
 
 
-def freshness(draft: JobInput, now: datetime):
-    return (now.astimezone(CENTRAL).date() - draft.posted_at).days if draft.posted_at else 9999
+def iso(value: datetime | None) -> str | None:
+    return value.astimezone(UTC).isoformat(timespec="seconds") if value else None
+
+
+def parsed(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
 
 
 class Discovery:
-    def __init__(self, store: Store, matching=None, extractor=None, web=None):
+    def __init__(self, store: Store, matching=None, extractor=None, web=None, theirstack=None):
         self.store = store
         self.matching = matching or Matching(store)
         self.extractor = extractor or PostingExtractor()
         self.web = web or WebSearch(self.matching.budget)
+        self.theirstack = theirstack or TheirStack()
 
+    # Settings and read-only views. None of these starts a run or any paid work.
     def settings(self) -> DiscoverySettings:
         with self.store.connect() as db:
             row = db.execute("SELECT value FROM settings WHERE key = 'discovery'").fetchone()
         return DiscoverySettings.model_validate_json(row[0]) if row else DiscoverySettings()
 
     def configure(self, settings: DiscoverySettings):
-        for feed in settings.feeds:
-            feed.endpoint()
         if len({(f.provider, f.board.lower()) for f in settings.feeds}) != len(settings.feeds):
-            raise ValueError("List each employer feed once.")
+            raise ValueError("List each employer board once.")
         with self.store.connect(write=True) as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('discovery', ?)", (settings.model_dump_json(),))
         return settings
+
+    def confirm_preferences(self, roles: list[str]) -> DiscoverySettings:
+        config = self.settings().model_copy(update={"roles": roles, "preferences_confirmed_at": timestamp()})
+        return self.configure(DiscoverySettings.model_validate(config.model_dump()))
 
     @staticmethod
     def run_info(row):
@@ -120,6 +172,22 @@ class Discovery:
         result["search_usage"] = json.loads(result["search_usage"]) if result["search_usage"] else None
         return result
 
+    def credits(self, now=None):
+        now = now or datetime.now(UTC)
+        config = self.settings()
+        month = periods(now)[1]
+        with self.store.connect() as db:
+            used = db.execute("""SELECT COALESCE(SUM(charged), 0) FROM provider_credits
+                WHERE provider = 'TheirStack' AND central_month = ?""", (month,)).fetchone()[0]
+            last = db.execute("""SELECT remaining, recorded_at FROM provider_credits WHERE provider = 'TheirStack'
+                ORDER BY id DESC LIMIT 1""").fetchone()
+        local = now.astimezone(CENTRAL)
+        days = ((local.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).day
+        return {"used_this_month": used, "monthly_cap": config.monthly_credit_cap,
+                "projected_month": round(used / local.day * days) if used else 0,
+                "provider_remaining": last["remaining"] if last else None,
+                "last_checked": last["recorded_at"] if last else None}
+
     def overview(self):
         config = self.settings()
         with self.store.connect() as db:
@@ -129,27 +197,111 @@ class Discovery:
                     SELECT MAX(last.run_id) FROM discovery_sources last
                     WHERE last.url = s.url AND last.provider = s.provider)
                 ORDER BY s.run_id DESC, s.url LIMIT 20""")]
+            boards = db.execute("SELECT COUNT(*) FROM discovery_boards WHERE origin = 'auto'").fetchone()[0]
         for item in review:
             item["notes"] = json.loads(item["notes"])
-        return {"settings": config, "last_run": self.run_info(run), "review": review}
+        return {"settings": config, "last_run": self.run_info(run), "review": review,
+                "theirstack_key": self.theirstack.available(), "auto_boards": boards, "credits": self.credits()}
 
     def sources(self, job_id):
         with self.store.connect() as db:
-            return [{**dict(row), "notes": json.loads(row["notes"])} for row in db.execute("""
-                SELECT s.url, s.provider, s.employer_url, s.availability, s.notes, r.started_at
+            return [{**dict(row), "notes": json.loads(row["notes"]), "date_evidence": json.loads(row["date_evidence"])}
+                    for row in db.execute("""
+                SELECT s.url, s.provider, s.employer_url, s.availability, s.notes, s.date_evidence, r.started_at
                 FROM discovery_sources s JOIN discovery_runs r ON s.run_id = r.id
                 WHERE s.job_id = ? AND s.run_id = (SELECT MAX(latest.run_id) FROM discovery_sources latest
                    WHERE latest.job_id = s.job_id AND latest.url = s.url AND latest.provider = s.provider)
                 ORDER BY r.id DESC, s.url""", (job_id,))]
 
+    def freshness(self, now=None) -> dict[str, dict]:
+        """Per discovered job: qualified (published within 48 h), unverified or stale. Manual jobs are absent."""
+        now = now or datetime.now(UTC)
+        grouped: dict[str, freshness.Evidence] = {}
+        with self.store.connect() as db:
+            for row in db.execute("""SELECT job_id, published_earliest, published_latest, date_evidence
+                    FROM discovery_sources WHERE job_id IS NOT NULL ORDER BY run_id"""):
+                evidence = freshness.Evidence(parsed(row["published_earliest"]), parsed(row["published_latest"]),
+                                              json.loads(row["date_evidence"]))
+                grouped[row["job_id"]] = grouped[row["job_id"]].merge(evidence) if row["job_id"] in grouped else evidence
+        result = {}
+        for job_id, evidence in grouped.items():
+            notes = list(dict.fromkeys(evidence.notes))[-4:]
+            if evidence.earliest and evidence.latest and evidence.earliest > evidence.latest:
+                state = "unverified"
+                notes.append("Sources disagree about when this job was published.")
+            else:
+                state = freshness.status(evidence.earliest, evidence.latest, now)
+            result[job_id] = {"status": state, "published_earliest": iso(evidence.earliest),
+                              "published_latest": iso(evidence.latest), "evidence": notes}
+        return result
+
+    def report(self, now=None):
+        """Phase 4B.2 measurements for the last 30 days: coverage, freshness at discovery, latency and credits."""
+        now = now or datetime.now(UTC)
+        since = iso(now - timedelta(days=30))
+        families = {}
+        with self.store.connect() as db:
+            rows = db.execute("""SELECT s.provider, s.job_id, s.availability, s.published_earliest, s.published_latest,
+                       r.started_at FROM discovery_sources s JOIN discovery_runs r ON s.run_id = r.id
+                       WHERE r.started_at >= ?""", (since,)).fetchall()
+            boards = dict(db.execute("SELECT origin, COUNT(*) FROM discovery_boards GROUP BY origin").fetchall())
+        for row in rows:
+            family = ("TheirStack" if row["provider"] == "TheirStack" else "Web search"
+                      if row["provider"].startswith("Web search") else "Employer boards")
+            item = families.setdefault(family, {"source": family, "found": 0, "jobs": set(), "qualified": 0,
+                                                "unverified": 0, "stale": 0, "unavailable": 0, "latency": []})
+            item["found"] += 1
+            if row["job_id"]:
+                item["jobs"].add(row["job_id"])
+            if row["availability"] != "verified":
+                item["unavailable"] += 1
+                continue
+            earliest, found_at = parsed(row["published_earliest"]), parsed(row["started_at"])
+            state = freshness.status(earliest, parsed(row["published_latest"]), found_at)
+            item[state] += 1
+            if state == "qualified":
+                item["latency"].append((found_at - earliest).total_seconds() / 3600)
+        sources = []
+        for item in families.values():
+            latency = item.pop("latency")
+            sources.append({**item, "jobs": len(item["jobs"]),
+                            "max_latency_hours_median": round(median(latency), 1) if latency else None})
+        return {"since": since, "sources": sorted(sources, key=lambda item: item["source"]),
+                "boards": {"auto": boards.get("auto", 0), "manual": len(self.settings().feeds)},
+                "credits": self.credits(now), "limitations": LIMITATIONS}
+
+    # Sources
+    def boards_due(self, config: DiscoverySettings) -> list[Feed]:
+        boards = list(config.feeds)
+        if config.auto_boards:
+            with self.store.connect() as db:
+                rows = db.execute("""SELECT provider, board, company FROM discovery_boards WHERE origin = 'auto'
+                    ORDER BY COALESCE(last_checked, '') LIMIT ?""", (BOARDS_PER_RUN,)).fetchall()
+            manual = {(feed.provider, feed.board.casefold()) for feed in boards}
+            boards += [Feed(provider=row["provider"], board=row["board"], company=row["company"]) for row in rows
+                       if (row["provider"], row["board"]) not in manual]
+        return boards
+
+    def remember_board(self, board: Board, company: str | None):
+        with self.store.connect(write=True) as db:
+            if db.execute("SELECT COUNT(*) FROM discovery_boards").fetchone()[0] < AUTO_BOARD_MAX:
+                db.execute("""INSERT OR IGNORE INTO discovery_boards (provider, board, origin, added_at, company)
+                           VALUES (?, ?, 'auto', ?, ?)""", (board.provider, board.board.casefold(), timestamp(), company))
+
+    def checked_board(self, feed: Feed, status: str):
+        with self.store.connect(write=True) as db:
+            db.execute("UPDATE discovery_boards SET last_checked = ?, last_status = ? WHERE provider = ? AND board = ?",
+                       (timestamp(), status, feed.provider, feed.board.casefold()))
+
     def feed_findings(self, feed: Feed, now: datetime):
         try:
             payload = json.loads(self.extractor.transport.get(feed.endpoint()).text)
-            jobs = payload["jobs"]
+            jobs = payload if feed.provider == "Lever" else payload["jobs"]
             if not isinstance(jobs, list):
                 raise ValueError()
         except (KeyError, TypeError, ValueError) as error:
             raise RetrievalError("Employer feed could not be read.") from error
+        company = None
         if feed.provider == "Greenhouse":
             company = next((item.get("company_name") for item in jobs if isinstance(item, dict)
                             and item.get("company_name")), None)
@@ -159,23 +311,16 @@ class Discovery:
                     company = json.loads(response.text).get("name")
                 except (ValueError, AttributeError):
                     company = None
-        else:
+        elif feed.provider == "Ashby":
             company = payload.get("name")
         candidates = []
         for raw in jobs:
             if not isinstance(raw, dict) or raw.get("isListed") is False:
                 continue
-            title = raw.get("title")
+            title = raw.get("title") if feed.provider != "Lever" else raw.get("text")
             if not isinstance(title, str) or not FEED_TITLE.search(title):
                 continue
-            if feed.provider == "Greenhouse":
-                posting = str(raw.get("id"))
-                if not re.fullmatch(r"[0-9]+", posting):
-                    continue
-                board = Board(feed.provider, feed.board, posting)
-                url = f"https://job-boards.greenhouse.io/{feed.board}/jobs/{posting}"
-                data = board_data(board, raw)
-            else:
+            if feed.provider == "Ashby":
                 url = raw.get("jobUrl")
                 board = board_for(url) if isinstance(url, str) else None
                 if not board or (board.provider, board.board.casefold()) != ("Ashby", feed.board.casefold()):
@@ -185,11 +330,21 @@ class Discovery:
                 except RetrievalError:
                     continue
                 data = board_data(board, {"jobs": [raw]})
-            data["company"] = data.get("company") or company
-            candidates.append((url, data))
-        candidates.sort(key=lambda pair: str(date_value(pair[1].get("posted")) or ""), reverse=True)
+            else:
+                posting = str(raw.get("id"))
+                pattern = r"[0-9]+" if feed.provider == "Greenhouse" else r"[0-9a-fA-F-]{36}"
+                if not re.fullmatch(pattern, posting):
+                    continue
+                board = Board(feed.provider, feed.board, posting)
+                url = (f"https://job-boards.greenhouse.io/{feed.board}/jobs/{posting}" if feed.provider == "Greenhouse"
+                       else f"https://jobs.lever.co/{feed.board}/{posting}")
+                data = board_data(board, raw)
+            data["company"] = data.get("company") or company or feed.company
+            candidates.append((url, data, freshness.board(feed.provider, raw)))
+        # Newest by any publication evidence first; undated postings last.
+        candidates.sort(key=lambda item: item[2].latest or datetime.min.replace(tzinfo=UTC), reverse=True)
         provider = f"{feed.provider} employer feed"
-        for url, data in candidates[:FEED_LIMIT]:
+        for url, data, evidence in candidates[:FEED_LIMIT]:
             if expired(data.get("deadline")):
                 yield Finding(url, provider, "expired", notes=("The employer application deadline passed.",))
                 continue
@@ -199,7 +354,7 @@ class Discovery:
                 yield Finding(url, provider, "review", notes=("Employer data could not be read. Paste the posting text.",))
                 continue
             if draft.title and draft.description and draft.company:
-                yield Finding(url, provider, "verified", draft, tuple(warnings))
+                yield Finding(url, provider, "verified", draft, tuple(warnings), evidence)
             else:
                 yield Finding(url, provider, "review", notes=("The employer feed did not provide complete posting evidence.",))
 
@@ -211,24 +366,105 @@ class Discovery:
             draft, warnings, provider = self.extractor.retrieve(url, discovery=True)
             if not (draft.company and draft.title and draft.description):
                 raise RetrievalError("Posting evidence was incomplete. Paste the original description for review.")
-            return Finding(url, f"Web search · {provider}", "verified", draft, tuple(warnings))
+            evidence = freshness.Evidence(notes=["Web pages do not establish an original publication date."])
+            return Finding(url, f"Web search · {provider}", "verified", draft, tuple(warnings), evidence)
         except (RetrievalError, ValueError) as error:
             status = "expired" if isinstance(error, RetrievalError) and error.status in (404, 410) else "review"
             return Finding(url, "Web search", status, notes=(str(error) if isinstance(error, RetrievalError)
                                                              else "Posting data could not be read.",))
 
-    def record(self, run_id, finding, attempt=None):
+    def theirstack_finding(self, job: dict) -> Finding | None:
+        url, final = job.get("url"), job.get("final_url")
+        url = url if isinstance(url, str) and url.startswith("https://") else final
+        if not isinstance(url, str) or not url.startswith("https://"):
+            return None
+        evidence = freshness.theirstack(job)
+        if job.get("has_blurred_data"):
+            return Finding(url, "TheirStack", "review", notes=("TheirStack hid this job's company details on the "
+                                                               "current plan.",), evidence=evidence)
+        employer = final if isinstance(final, str) and final.startswith("https://") else None
+        board = board_for(employer) if employer else None
+        warnings: list[str] = []
+        draft = None
+        if board:
+            self.remember_board(board, job_data(job).get("company"))
+            try:
+                # The employer's own board is the authoritative copy of the posting text.
+                draft, warnings, _ = self.extractor.retrieve(employer)
+            except RetrievalError as error:
+                if error.status in (404, 410):
+                    return Finding(url, "TheirStack", "expired", notes=("The employer no longer lists this job.",),
+                                   evidence=evidence)
+                warnings.append("The employer's board could not be read, so TheirStack's copy is shown.")
+        if draft is None or not (draft.title and draft.company and draft.description):
+            try:
+                draft, more = normalize_job(employer or url, job_data(job))
+            except ValueError:
+                return Finding(url, "TheirStack", "review", notes=("TheirStack's job data could not be read.",),
+                               evidence=evidence)
+            warnings += more
+        if not (draft.title and draft.company and draft.description):
+            return Finding(url, "TheirStack", "review", notes=("TheirStack's job data was incomplete.",), evidence=evidence)
+        return Finding(url, "TheirStack", "verified", draft, tuple(warnings), evidence)
+
+    def theirstack_findings(self, run_id, config: DiscoverySettings, now: datetime, notices: list[str]):
+        if not self.theirstack.available():
+            notices.append("TheirStack is on, but THEIRSTACK_API_KEY is not set for this Windows user.")
+            return []
+        month = periods(now)[1]
+        with self.store.connect() as db:
+            used = db.execute("""SELECT COALESCE(SUM(charged), 0) FROM provider_credits
+                WHERE provider = 'TheirStack' AND central_month = ?""", (month,)).fetchone()[0]
+            last = db.execute("""SELECT recorded_at, watermark FROM provider_credits WHERE provider = 'TheirStack'
+                ORDER BY id DESC LIMIT 1""").fetchone()
+            seen = [job_id for (ids,) in db.execute("""SELECT job_ids FROM provider_credits
+                WHERE provider = 'TheirStack' AND recorded_at >= ?""", (iso(now - timedelta(days=SEEN_DAYS)),))
+                    for job_id in json.loads(ids)]
+        if last and now - parsed(last["recorded_at"]) < THEIRSTACK_GAP:
+            return []  # Checked within the hour. Nothing new is likely, so save the credits.
+        allowance = min(config.credits_per_run, config.monthly_credit_cap - used)
+        if allowance <= 0:
+            notices.append(f"TheirStack paused: this month's limit of {config.monthly_credit_cap} credits is used.")
+            return []
+        try:
+            allowance = min(allowance, self.theirstack.balance())
+            if allowance <= 0:
+                notices.append("TheirStack paused: the account has no credits left this period.")
+                return []
+            watermark = last["watermark"] if last else iso(now - timedelta(days=2))
+            body = search_body(config.roles, limit=allowance, discovered_after=watermark,
+                               exclude_ids=sorted(set(seen))[-1000:])
+            page = self.theirstack.search(body)
+        except TheirStackError as error:
+            notices.append(str(error))
+            return []
+        ids = [job["id"] for job in page.jobs if type(job.get("id")) is int]
+        # A full page may have more matches. Keep the watermark and exclude the IDs already paid for instead.
+        next_mark = iso(now) if len(page.jobs) < allowance else watermark
+        with self.store.connect(write=True) as db:
+            db.execute("""INSERT INTO provider_credits (provider, run_id, recorded_at, central_month, requested, returned,
+                       charged, remaining, watermark, job_ids) VALUES ('TheirStack', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       (run_id, iso(now), month, allowance, len(page.jobs), page.charged, page.remaining, next_mark,
+                        json.dumps(ids)))
+        return [finding for job in page.jobs if (finding := self.theirstack_finding(job))]
+
+    def record(self, run_id, finding, attempt=None, now=None):
         draft = finding.draft
         employer = str(draft.url) if draft and draft.url else None
+        evidence = finding.evidence
+        stale = freshness.status(evidence.earliest, evidence.latest, now or datetime.now(UTC)) == "stale"
         with self.store.connect(write=True) as db:
             job_id = self.store.duplicate_in(db, finding.url)
             if not job_id and employer:
                 job_id = self.store.duplicate_in(db, employer)
-            added = bool(not job_id and draft)
+            # A posting known to be older than 48 hours never becomes a new job. Its source row is kept.
+            added = bool(not job_id and draft and not stale)
             if added:
                 job_id = str(uuid4())
                 self.store.insert(db, job_id, draft)
             notes = list(finding.notes)
+            if stale:
+                notes.append("Published more than 48 hours ago, so Nova did not add it.")
             if job_id and draft and not added:
                 current = self.store.get(db, job_id)
                 # Preserve edits to a manually added job. Refresh only Nova's own retrieved copy.
@@ -247,9 +483,12 @@ class Discovery:
                     else:
                         db.execute("UPDATE jobs SET snapshot = ?, screening = ? WHERE id = ?",
                                    (draft.model_dump_json(), rules.model_dump_json(), job_id))
-            db.execute("INSERT OR IGNORE INTO discovery_sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            db.execute("""INSERT OR IGNORE INTO discovery_sources (run_id, url, provider, job_id, employer_url,
+                       availability, snapshot, notes, attempt_id, published_earliest, published_latest, date_evidence)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                        (run_id, finding.url, finding.provider, job_id, employer, finding.availability,
-                        draft.model_dump_json() if draft else None, json.dumps(notes), attempt))
+                        draft.model_dump_json() if draft else None, json.dumps(notes), attempt,
+                        iso(evidence.earliest), iso(evidence.latest), json.dumps(evidence.notes)))
             return self.store.get(db, job_id) if job_id and draft else None, added
 
     def run(self, *, scheduled=False, now=None):
@@ -258,10 +497,12 @@ class Discovery:
             if not acquired:
                 return {"status": "running", "notices": ["A discovery run is already in progress."]}
             config = self.settings()
-            if not (config.feeds or config.paid_search):
-                return {"status": "disabled", "notices": ["Configure a discovery source in Settings first."]}
+            boards = self.boards_due(config)
+            if not (config.theirstack or boards or config.paid_search):
+                return {"status": "disabled", "notices": ["Turn on a discovery source in Settings first."]}
             slot = None
             trigger = "manual"
+            kind = "full"
             with self.store.connect(write=True) as db:
                 row = db.execute("SELECT value FROM settings WHERE key = 'mode'").fetchone()
                 # A missing preference falls back to the less frequent, lower-cost passive schedule.
@@ -271,9 +512,15 @@ class Discovery:
                     # Only the latest due slot may run after downtime, with no backlog replay.
                     slot = due.isoformat()
                     if db.execute("SELECT 1 FROM discovery_runs WHERE slot = ? AND status != 'running'", (slot,)).fetchone():
-                        return {"status": "up_to_date"}
-                    trigger = (("weekly" if mode == "passive" else "morning" if due.hour == 8 else "afternoon")
-                               if now - due < timedelta(minutes=30) else "catch_up")
+                        last = db.execute("SELECT MAX(started_at) FROM discovery_runs WHERE status != 'running'").fetchone()[0]
+                        hours = config.free_check_hours
+                        if not (mode == "active" and hours and boards
+                                and (not last or now - datetime.fromisoformat(last) >= timedelta(hours=hours))):
+                            return {"status": "up_to_date"}
+                        slot, trigger, kind = None, "hourly", "free"
+                    else:
+                        trigger = (("weekly" if mode == "passive" else "morning" if due.hour == 8 else "afternoon")
+                                   if now - due < timedelta(minutes=30) else "catch_up")
                 db.execute("""UPDATE discovery_runs SET slot = NULL, status = 'interrupted', finished_at = ?,
                        notices = '["The previous run stopped before it could finish."]' WHERE status = 'running'""",
                            (timestamp(),))
@@ -285,14 +532,25 @@ class Discovery:
             audit = {}
             finished = False
             try:
-                for feed in config.feeds:
+                use_theirstack = config.theirstack and kind == "full" and (
+                    trigger == "manual" or config.theirstack_schedule == "twice_daily"
+                    or (config.theirstack_schedule == "daily" and trigger in ("morning", "weekly", "catch_up")
+                        and (mode == "passive" or latest_slot(now, mode).hour == 8)))
+                if use_theirstack:
+                    findings.extend(self.theirstack_findings(run_id, config, now, notices))
+                    boards = self.boards_due(config)  # Include boards learned from this run's results.
+                for feed in boards:
                     try:
-                        findings.extend(self.feed_findings(feed, now))
+                        found = list(self.feed_findings(feed, now))
+                        findings.extend(found)
+                        self.checked_board(feed, "ok")
                     except RetrievalError:
-                        notices.append(f"{feed.provider} feed {feed.board} could not be checked.")
-                if config.paid_search:
-                    offset = (run_id - 1) * 2 % len(ROLES)
-                    roles = (ROLES + ROLES)[offset:offset + 2]
+                        self.checked_board(feed, "failed")
+                        if feed in config.feeds:
+                            notices.append(f"{feed.provider} board {feed.board} could not be checked.")
+                if config.paid_search and kind == "full":
+                    offset = (run_id - 1) * 2 % len(config.roles)
+                    roles = tuple((config.roles + config.roles)[offset:offset + 2])
                     day_floor = config.keep_for_writing_cents
                     if mode == "active" and now.astimezone(CENTRAL).time() < time(16, 30):
                         day_floor += config.keep_for_afternoon_cents
@@ -308,12 +566,13 @@ class Discovery:
                 jobs = {}
                 for finding in findings:
                     attempt = audit.get("attempt_id") if finding.provider.startswith("Web search") else None
-                    job, new = self.record(run_id, finding, attempt)
+                    job, new = self.record(run_id, finding, attempt, now)
                     checked += 1
                     added += new
                     if job and job.screening.status != Result.EXCLUDE:
-                        jobs[job.id] = job
-                ordered = sorted(jobs.values(), key=lambda job: (freshness(job, now), job.id))
+                        jobs[job.id] = (finding.evidence.earliest or datetime.min.replace(tzinfo=UTC), job)
+                # Freshest first, so a tight evaluation budget goes to the newest postings.
+                ordered = [job for _, job in sorted(jobs.values(), key=lambda pair: (pair[0], pair[1].id), reverse=True)]
                 self.matching.evaluate_saved(ordered)
                 finished = True
             finally:

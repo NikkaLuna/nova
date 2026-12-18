@@ -61,6 +61,25 @@ A simpler interface that still depends on entering employers by hand does not me
 
 **Required first step (before any implementation):** evaluate job aggregation APIs, direct ATS feeds, targeted web search and email alert ingestion. Compare them on freshness (whether each gives a verifiable original publication date), coverage of LinkedIn, Indeed, Dice and employers, terms compliance, reliability, setup and maintenance effort, and cost against the budget. Recommend an approach and get the owner's approval.
 
+**Source evaluation (Dec 18, 2026, Claude Code). Awaiting the owner's approval; nothing is implemented.**
+- **Recommended primary source:** the TheirStack jobs API.
+  - Coverage: LinkedIn, Indeed and about 309k company career pages, with duplicates removed across sources.
+  - Dates: `date_posted` (day precision) is kept separate from `discovered_at` and `date_reposted`. The company career-page URL (`final_url`) is included.
+  - Speed: "71% of new jobs within 3 hours".
+  - Cost: 1 credit per job returned, and an empty search costs nothing. Plans start at $19/month for 1,500 credits; 350 credits/month are free.
+- **Built on top of it:** every Greenhouse, Lever or Ashby `final_url` automatically adds that employer's board. Nova polls those boards hourly through the existing free feeds, which give exact publication timestamps. Manual boards move to Advanced Settings.
+- **Recommended supplement:** daily job-alert emails from LinkedIn, Indeed and Dice, forwarded to a dedicated alerts-only Gmail account. Nova reads it over IMAP with an app password. A Google OAuth app in Testing status gets refresh tokens that expire after 7 days, and `gmail.readonly` is a restricted scope, so OAuth would need recurring maintenance. The emails supply leads only. This is the only verified path to Dice.
+- **Kept:** OpenAI web search, as a gap-filler that runs less often.
+- **OpenAI Deep Research:** not a primary or supplemental source.
+  - The API models `o3-deep-research` and `o4-mini-deep-research` were shut down on July 23, 2026. "Deep research" is now a general model plus the `web_search` tool in background mode, which is the mechanism Nova already uses, only with more searches. Coverage is the same search index, with no access to logged-in boards and index dates instead of publication dates.
+  - Cost per twice-daily run is roughly $0.50 to $1, which would take up or exceed the whole $1/day budget.
+  - ChatGPT Business scheduled tasks (10 active, hourly at most) are billed separately from the API. They deliver results only in ChatGPT, by push or by email. There is no supported way to retrieve them programmatically: the Compliance API is Enterprise-only.
+- **Rejected as the primary source:**
+  - Fantastic.jobs: no Indeed or Dice.
+  - JSearch (Google for Jobs): dates are relative ("3 days ago") and filters are coarse.
+  - Official LinkedIn, Indeed and Dice APIs: partner-only, or no job-search API exists.
+  - Scraping and logged-in sessions remain prohibited.
+
 Outstanding decisions (owner):
 - **LinkedIn, Indeed and Dice access.** DISCOVERY.md forbids scraping restricted platforms and using login sessions. Choose how to reach these sites: through their alert emails, a licensed aggregator API that carries their listings, or index-only leads verified against the employer.
 - **Job-alert email.** AGENTS.md and DISCOVERY.md keep email out of Nova ("no Graph or Outlook setup", "keep the employer correspondence inbox outside Nova"). Alert ingestion therefore needs an explicit exception. One option is a dedicated alerts-only mailbox, read-only and separate from employer correspondence, reached either by forwarding or by a narrowly scoped connection. The owner needs to choose the mailbox and the access method.

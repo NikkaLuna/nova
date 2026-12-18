@@ -47,6 +47,11 @@ class Dashboard(BaseModel):
     settings: Settings
     evaluations: dict[str, EvaluationSummary]
     deferred_evaluations: dict[str, str]
+    freshness: dict[str, dict] = Field(default_factory=dict)
+
+
+class RolePreferences(BaseModel):
+    roles: list[str] = Field(min_length=1, max_length=12)
 
 
 class Action(BaseModel):
@@ -97,13 +102,13 @@ def duplicate_error():
 
 
 def create_app(db_path: Path | None = None, extractor: PostingExtractor | None = None,
-               renderer: Renderer | None = None, drafter=None, web=None) -> FastAPI:
+               renderer: Renderer | None = None, drafter=None, web=None, theirstack=None) -> FastAPI:
     store = Store(db_path or default_db())
     inventory = Inventory(store)
     matching = Matching(store)
     postings = extractor or PostingExtractor()
     optional_ai = OptionalExtraction(matching.budget)
-    discovery = Discovery(store, matching, postings, web)
+    discovery = Discovery(store, matching, postings, web, theirstack)
     documents = Documents(store, matching.budget, renderer=renderer or WordRenderer(), drafter=drafter,
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
 
@@ -131,6 +136,17 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
 
+    @app.post("/api/discovery/preferences")
+    def confirm_discovery_preferences(preferences: RolePreferences) -> DiscoverySettings:
+        try:
+            return discovery.confirm_preferences(preferences.roles)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
+    @app.get("/api/discovery/report")
+    def discovery_report():
+        return discovery.report()
+
     @app.post("/api/discovery/run")
     def run_discovery():
         return discovery.run()
@@ -143,7 +159,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     def dashboard():
         jobs, settings = store.dashboard()
         return Dashboard(jobs=jobs, settings=Settings(**settings), evaluations=matching.summaries(jobs),
-                         deferred_evaluations=matching.deferred(jobs))
+                         deferred_evaluations=matching.deferred(jobs), freshness=discovery.freshness())
 
     @app.get("/api/inventory")
     def list_inventory() -> list[Fact]:

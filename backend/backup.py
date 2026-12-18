@@ -40,6 +40,7 @@ TABLES = {
         "profile_items", "templates", "documents", "document_revisions", "document_facts"),
 }
 TABLES[4] = (*TABLES[3], "discovery_runs", "discovery_sources")
+TABLES[5] = (*TABLES[4], "discovery_boards", "provider_credits")
 
 
 class BackupError(RuntimeError):

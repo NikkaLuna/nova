@@ -388,7 +388,7 @@ def test_v3_database_upgrades_to_discovery_schema_after_verified_backup(tmp_path
     assert set(copy.record_counts) == set(TABLES[3])
     verify_backup(path, copy.name)
     after = create_backup(path, "manual")
-    assert after.schema_version == 4 and set(after.record_counts) == set(TABLES[4])
+    assert after.schema_version == CURRENT_VERSION and set(after.record_counts) == set(TABLES[CURRENT_VERSION])
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT state FROM jobs WHERE id = 'sample-1'").fetchone() == ("dismissed",)
 

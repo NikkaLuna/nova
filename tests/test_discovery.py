@@ -26,6 +26,7 @@ FEED = "https://boards-api.greenhouse.io/v1/boards/fixture/jobs?content=true"
 API = "https://boards-api.greenhouse.io/v1/boards/fixture/jobs/{}?content=true"
 BOARD_LINK = "https://boards.greenhouse.io/fixture/jobs/123"
 FEED_LINK = "https://job-boards.greenhouse.io/fixture/jobs/123"
+RECENT = (datetime.now(UTC) - timedelta(hours=3)).isoformat()
 BODY = """<p>Fully remote anywhere in the United States.</p><p>This is a permanent position.</p>
 <h2>Responsibilities</h2><p>Build Python APIs.</p><h2>Requirements</h2><p>2+ years of Python.</p>
 <p>Salary $125,000 to $145,000 annually.</p>"""
@@ -33,7 +34,7 @@ BODY = """<p>Fully remote anywhere in the United States.</p><p>This is a permane
 
 def posting(job_id=123, title="Python Engineer", content=BODY, **extra):
     return {"id": job_id, "title": title, "company_name": "Test Health", "content": content,
-            "location": {"name": "Remote, US"}, "first_published": "2026-12-17T12:00:00Z", **extra}
+            "location": {"name": "Remote, US"}, "first_published": RECENT, **extra}
 
 
 class FixtureFetch:
@@ -348,7 +349,7 @@ def test_api_reading_never_runs_and_settings_validate(tmp_path):
         assert client.post("/api/discovery/run").json()["status"] == "disabled"
         bad = {"feeds": [{"provider": "Greenhouse", "board": "a"}, {"provider": "Greenhouse", "board": "A"}]}
         assert client.put("/api/discovery/settings", json=bad).status_code == 422
-        assert client.put("/api/discovery/settings", json={"feeds": [{"provider": "Lever", "board": "x"}]}).status_code == 422
+        assert client.put("/api/discovery/settings", json={"feeds": [{"provider": "Workday", "board": "x"}]}).status_code == 422
         assert client.put("/api/discovery/settings", json={"feeds": [{"board": "../x"}]}).status_code == 422
         saved = client.put("/api/discovery/settings", json={"feeds": [{"provider": "Ashby", "board": "acme"}]})
         assert saved.status_code == 200 and client.get("/api/discovery").json()["settings"]["feeds"][0]["board"] == "acme"

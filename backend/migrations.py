@@ -1,5 +1,5 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 4
+CURRENT_VERSION = 5
 
 
 def install_phase_two(db):
@@ -78,3 +78,21 @@ def install_phase_four(db):
     )""")
     db.execute("CREATE INDEX discovery_by_job ON discovery_sources(job_id, run_id)")
     db.execute("PRAGMA user_version = 4")
+
+
+def install_phase_four_b(db):
+    # Freshness bounds for each source row, automatically found employer boards and provider credit use.
+    db.execute("ALTER TABLE discovery_sources ADD COLUMN published_earliest TEXT")
+    db.execute("ALTER TABLE discovery_sources ADD COLUMN published_latest TEXT")
+    db.execute("ALTER TABLE discovery_sources ADD COLUMN date_evidence TEXT NOT NULL DEFAULT '[]'")
+    db.execute("""CREATE TABLE discovery_boards (
+        provider TEXT NOT NULL, board TEXT NOT NULL, origin TEXT NOT NULL, added_at TEXT NOT NULL,
+        last_checked TEXT, last_status TEXT, company TEXT, PRIMARY KEY (provider, board)
+    )""")
+    db.execute("""CREATE TABLE provider_credits (
+        id INTEGER PRIMARY KEY, provider TEXT NOT NULL, run_id INTEGER REFERENCES discovery_runs(id),
+        recorded_at TEXT NOT NULL, central_month TEXT NOT NULL, requested INTEGER NOT NULL,
+        returned INTEGER NOT NULL, charged INTEGER NOT NULL, remaining INTEGER, watermark TEXT,
+        job_ids TEXT NOT NULL DEFAULT '[]'
+    )""")
+    db.execute("PRAGMA user_version = 5")
