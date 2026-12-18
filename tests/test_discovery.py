@@ -341,7 +341,7 @@ def test_api_reading_never_runs_and_settings_validate(tmp_path):
     client_calls = FakeResponses(search_response())
     with TestClient(create_app(tmp_path / "nova.sqlite3", PostingExtractor(FixtureFetch({})),
                                web=WebSearch(None, SimpleNamespace(responses=client_calls)))) as client:
-        assert client.get("/api/health").json()["phase"] == 4
+        assert client.get("/api/health").json()["phase"] == 5
         overview = client.get("/api/discovery").json()
         assert overview["last_run"] is None and overview["search_max_cents"] == MAX_CENTS
         assert overview["settings"]["paid_search"] is False

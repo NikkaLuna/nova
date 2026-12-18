@@ -1,5 +1,5 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 5
+CURRENT_VERSION = 6
 
 
 def install_phase_two(db):
@@ -96,3 +96,37 @@ def install_phase_four_b(db):
         job_ids TEXT NOT NULL DEFAULT '[]'
     )""")
     db.execute("PRAGMA user_version = 5")
+
+
+STAGES = ("saved", "resume_prepared", "applied", "recruiter_contacted", "phone_screening", "assessment",
+          "technical_interview", "final_interview", "offer_received", "rejected", "withdrawn", "no_response",
+          "offer_accepted")
+
+
+def install_phase_five(db):
+    # Application tracking. Events are never deleted, only marked removed, so corrections keep their history.
+    stages = ", ".join(f"'{stage}'" for stage in STAGES)
+    db.execute("""CREATE TABLE applications (
+        id TEXT PRIMARY KEY, job_id TEXT NOT NULL UNIQUE REFERENCES jobs(id), created_at TEXT NOT NULL,
+        posting_snapshot TEXT NOT NULL, frozen_score INTEGER, contacts TEXT NOT NULL DEFAULT '',
+        salary_notes TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+        submitted_documents TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL
+    )""")
+    db.execute(f"""CREATE TABLE application_events (
+        id INTEGER PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id),
+        stage TEXT NOT NULL CHECK(stage IN ({stages})), occurred_on TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+        recorded_at TEXT NOT NULL, removed_at TEXT
+    )""")
+    db.execute("""CREATE TABLE reminders (
+        id INTEGER PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id),
+        due_on TEXT NOT NULL, note TEXT NOT NULL, origin TEXT NOT NULL CHECK(origin IN ('auto', 'manual')),
+        state TEXT NOT NULL CHECK(state IN ('open', 'done', 'dismissed')), snoozed_until TEXT,
+        updated_at TEXT NOT NULL
+    )""")
+    db.execute("""CREATE TABLE interview_prep (
+        id INTEGER PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id),
+        content TEXT NOT NULL, origin TEXT NOT NULL, created_at TEXT NOT NULL
+    )""")
+    db.execute("CREATE INDEX events_by_application ON application_events(application_id, occurred_on, id)")
+    db.execute("CREATE INDEX reminders_by_state ON reminders(state, due_on)")
+    db.execute("PRAGMA user_version = 6")

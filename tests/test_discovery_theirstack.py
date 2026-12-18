@@ -15,7 +15,7 @@ from backend.discovery_web import WebSearch
 from backend.evaluation import Matching
 from backend.inventory import FactSource, Inventory
 from backend.main import create_app
-from backend.migrations import install_phase_four, install_phase_three, install_phase_two
+from backend.migrations import CURRENT_VERSION, install_phase_four, install_phase_three, install_phase_two
 from backend.posting_extraction import PostingExtractor
 from backend.store import Store
 from backend.theirstack import TheirStack, TheirStackError
@@ -207,6 +207,6 @@ def test_v4_database_upgrades_after_verified_backup(tmp_path):
     assert copy.reason == "pre-migration-v4" and set(copy.record_counts) == set(TABLES[4])
     verify_backup(path, copy.name)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        assert db.execute("PRAGMA user_version").fetchone() == (CURRENT_VERSION,)
         columns = {row[1] for row in db.execute("PRAGMA table_info(discovery_sources)")}
     assert {"published_earliest", "published_latest", "date_evidence"} <= columns

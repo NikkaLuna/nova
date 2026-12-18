@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import binascii
 import json
 from contextlib import asynccontextmanager
@@ -11,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .assistant import Assistant, Question
 from .backup import BackupError, BackupInfo, create_backup, list_backups, verify_backup
 from .budget import Balance, BudgetExceeded
 from .discovery import Discovery, DiscoverySettings
@@ -26,6 +28,7 @@ from .profile import Edit as ProfileEdit, NewItem, ProfileItem, Review as Profil
 from .public_fetch import RetrievalError, https_parts
 from .screening import JobInput
 from .store import Job, Store, default_db
+from .tracking import Details, EventCorrection, NewReminder, ReminderAction, StageChange, Tracking
 from .word_pages import Renderer, WordRenderer
 
 
@@ -48,6 +51,7 @@ class Dashboard(BaseModel):
     evaluations: dict[str, EvaluationSummary]
     deferred_evaluations: dict[str, str]
     freshness: dict[str, dict] = Field(default_factory=dict)
+    applications: dict[str, dict] = Field(default_factory=dict)
 
 
 class RolePreferences(BaseModel):
@@ -111,6 +115,8 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     discovery = Discovery(store, matching, postings, web, theirstack)
     documents = Documents(store, matching.budget, renderer=renderer or WordRenderer(), drafter=drafter,
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
+    tracking = Tracking(store)
+    assistant = Assistant(store, matching, tracking)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -122,7 +128,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
 
     @app.get("/api/health")
     def health():
-        return {"app": "Nova", "phase": 4, "mode": "local"}
+        return {"app": "Nova", "phase": 5, "mode": "local"}
 
     # Reading discovery state never starts a run or any paid work. Only Run now and the scheduled runner do.
     @app.get("/api/discovery")
@@ -159,7 +165,72 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     def dashboard():
         jobs, settings = store.dashboard()
         return Dashboard(jobs=jobs, settings=Settings(**settings), evaluations=matching.summaries(jobs),
-                         deferred_evaluations=matching.deferred(jobs), freshness=discovery.freshness())
+                         deferred_evaluations=matching.deferred(jobs), freshness=discovery.freshness(),
+                         applications=tracking.by_job())
+
+    # Phase 5 tracking. Only the owner's explicit actions change an application.
+    def tracking_call(action):
+        try:
+            return action()
+        except KeyError as error:
+            raise HTTPException(404, "Application record not found") from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.get("/api/applications")
+    def applications():
+        return tracking.overview()
+
+    @app.post("/api/jobs/{job_id}/application", status_code=201)
+    def start_application(job_id: str, change: StageChange):
+        summary = matching.current(job_id) if store_has(job_id) else None
+        return tracking_call(lambda: tracking.start(job_id, change, summary.score if summary else None))
+
+    def store_has(job_id: str) -> bool:
+        with store.connect() as db:
+            return db.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone() is not None
+
+    @app.post("/api/applications/{application_id}/events")
+    def add_stage(application_id: str, change: StageChange):
+        return tracking_call(lambda: tracking.add_event(application_id, change))
+
+    @app.put("/api/applications/{application_id}/events/{event_id}")
+    def correct_stage(application_id: str, event_id: int, correction: EventCorrection):
+        return tracking_call(lambda: tracking.correct_event(application_id, event_id, correction))
+
+    @app.delete("/api/applications/{application_id}/events/{event_id}")
+    def remove_stage(application_id: str, event_id: int):
+        return tracking_call(lambda: tracking.remove_event(application_id, event_id))
+
+    @app.put("/api/applications/{application_id}")
+    def application_details(application_id: str, details: Details):
+        return tracking_call(lambda: tracking.update_details(application_id, details))
+
+    @app.post("/api/applications/{application_id}/reminders", status_code=201)
+    def add_follow_up(application_id: str, reminder: NewReminder):
+        return tracking_call(lambda: tracking.add_reminder(application_id, reminder))
+
+    @app.post("/api/reminders/{reminder_id}")
+    def follow_up_action(reminder_id: int, action: ReminderAction):
+        return tracking_call(lambda: tracking.act_on_reminder(reminder_id, action))
+
+    @app.post("/api/applications/{application_id}/prep")
+    def prepare_interview(application_id: str):
+        return tracking_call(lambda: assistant.prepare(application_id))
+
+    @app.get("/api/applications/{application_id}/documents/{revision_id}")
+    def submitted_document(application_id: str, revision_id: int):
+        name, digest = tracking_call(lambda: tracking.submitted_file(application_id, revision_id))
+        path = documents.root / name
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise HTTPException(409, "The submitted file is missing or changed on disk since it was approved.")
+        return FileResponse(path, filename=path.name,
+                            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+
+    # Ask Nova is read-only: it answers from stored records and never changes data or spends budget.
+    @app.post("/api/ask")
+    def ask_nova(question: Question):
+        return assistant.ask(question.question)
 
     @app.get("/api/inventory")
     def list_inventory() -> list[Fact]:
