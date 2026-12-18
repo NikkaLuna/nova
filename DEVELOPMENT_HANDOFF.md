@@ -3,12 +3,46 @@
 Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claude Code via CLAUDE.md). Read this first, then ARCHITECTURE.md. Update it at the end of every work session. Put the newest session first and keep older entries brief.
 
 ## Current state • December 18, 2026
-- Phases 1–3 are complete. The owner visually approved the regenerated Cohere Health résumé and authorized a local commit on `phase-3-resume-optimization`. The recovery checkpoint remains at `67fd12b6d69180fe48998d39d193dadd69a0bacd`. Word measured 104 pt of total page-two whitespace at the checkpoint and 38 pt on the approved export.
-- **Next step is Phase 4 discovery.** See DEVELOPMENT_PLAN.md, CODEX_PROMPTS.md and DISCOVERY.md. The owner's database was untouched during Phase 3 development. The approval changed documentation only, so the completed Phase 3 tests were retained without rerunning them.
-- The schema is **version 3** and the streamlined redesign adds no schema change (its settings use the existing `settings` table). The owner's live Nova on port 8765 still ran phase-2 code at the end of the session. On restart (Ctrl+C, Setup-Nova.ps1 once for python-docx, then Start-Nova.ps1), Nova makes a verified `pre-migration-v2` backup, documents folder included, and then upgrades. This was rehearsed on a copy of the latest verified backup.
-- The owner's remaining step is in the app. The first **Generate résumé** click shows the one-time setup: choose the template, glance at the prefilled profile, keep "trusted inventory" ticked, then click Confirm.
+- Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Do not revisit résumé pagination or whitespace; the owner made it an optional low-priority enhancement.
+- **Phase 4 discovery is implemented on branch `phase-4-discovery` and pending the owner's functional review. Do not start Phase 5 until the owner approves it.**
+- The schema is **version 4**. On the next start the owner's Nova makes a verified `pre-migration-v3` backup, then adds the two discovery tables. Start-Nova.ps1 now expects health `phase: 4`, so stop the old session with Ctrl+C before starting.
+- Paid web search and Windows tasks are off until the owner turns them on (Settings → Discovery, and `Register-NovaTasks.ps1 -Action Register`).
 
 ## Session log
+
+### 2026-12-18 · Claude Code · Phase 4 discovery completed (takeover from Codex)
+Codex was interrupted with uncommitted work: schema v4, budget floors, the discovery-mode extractor, `backend/discovery.py` and `backend/discovery_web.py`, with no tests, routes or UI. All of it was kept and finished.
+
+**Fixes to Codex's work**
+- **Missing mode.** A scheduled run crashed if the `mode` setting was absent. It now counts as passive. Passive now means a weekly run (Monday 8:30 Central, the specification's default) instead of never.
+- **Pricing.** Checked against OpenAI's pricing and gpt-5.4-mini model pages: $0.75 and $4.50 per 1M tokens, web search $10 per 1k calls with content at model rates, 272k maximum input, `max_tool_calls` covers built-in tools. The bound was based on the 400k context; it now uses the 272k input limit, so the worst case dropped from 32¢ to 22¢ (`PRICE_VERSION` updated). A 4xx refusal now releases the reservation to 0. Timeouts and missing usage still keep it.
+- **Restored flag.** An automatic refresh used to silently clear an owner's restore when the screening changed. Refresh now happens only when content actually changed. If the job was restored and the new copy would change its screening, the reviewed copy is kept and a note goes on the source. `restored` is never altered by discovery.
+
+**Added**
+- Routes: `GET /api/discovery` (read only, never runs), `PUT /api/discovery/settings`, `POST /api/discovery/run`, `GET /api/jobs/{id}/sources`. Health is `phase: 4`.
+- `backend/runner.py` (`discover [--scheduled]`, `backup`, `--db`): refuses to create a database, and appends status lines with no job text to `nova-runner.log` beside the database.
+- `Register-NovaTasks.ps1` (Status by default; Register needs a typed `REGISTER` or `-Approve`; Unregister). Tasks go in `\Nova\` as the signed-in user, with StartWhenAvailable and no stored password.
+- `scheduled_backup()` with 7/4/12 rotation in backup.py. Only `scheduled` backups are ever deleted, and only after the new one verifies.
+- Frontend `discovery.tsx`: Home run summary and enabled **Run now**, Settings → Discovery (boards, paid search opt-in, writing allocation, links to check yourself), "Where Nova found this" in job details, sidebar label, and a "Scheduled daily backup" label.
+- Test-Nova.ps1 shows task state, the last runner line, key presence and the discovery state.
+- Docs: ARCHITECTURE (components, Discovery as implemented, schema v4, backups, six decision rows), DATABASE_SCHEMA, README (new section), TESTING, DEVELOPMENT_PLAN, STATUS, this file.
+
+**Tests (real results)**
+- pytest: 135 passed (15 new in tests/test_discovery.py plus the v3→v4 upgrade; the v2 upgrade and health tests were updated for v4).
+- Vitest: 11 passed. Build passed. Playwright on Edge: 9/9, including the new Run now and settings test, which checks for no outside requests.
+- Real: a public Greenhouse board (`gitlab`) through the runner on a scratch database. 12 checked and 12 added; a replay added 0. `Register-NovaTasks.ps1` Status ran and the definitions were built in memory; nothing was registered. No paid call was made. The owner's database and port 8765 were not touched.
+
+**Open issues**
+- Paid search is fake-tested only. `tool_choice={"type": "web_search"}` and the `sources` include are from OpenAI's guide but unexercised live. If OpenAI rejects them, the 4xx path releases the reservation and the run reports it.
+- Passive salary and fit thresholds are not built. Jobs already in Nova are not hidden when a later run finds them expired (the source row says "expired").
+- Feed titles are filtered by a simple keyword pattern, so some non-engineering AI roles (such as product manager) can appear. Screening and scoring still apply.
+
+**Owner steps** (manual)
+1. Stop the running Nova (Ctrl+C) and start it again with `Start-Nova.ps1`. It makes a verified backup, then upgrades the database to v4. The frontend in this working tree is already built; run `Setup-Nova.ps1` only if Start-Nova says to.
+2. Settings → Discovery: add one or two employer boards you care about, save, and click **Run now** on Home. Check Opportunities and "Links to check yourself".
+3. Optional: turn on OpenAI web search (needs `requirements-extraction.txt` and `OPENAI_API_KEY` for your Windows user), run once and check Settings → Budget.
+4. Optional: `.\Register-NovaTasks.ps1 -Action Register` to schedule discovery and the daily backup. `-Action Status` to check, `-Action Unregister` to remove.
+5. Approve Phase 4, or list changes, before Phase 5.
 
 ### 2026-12-18 · Codex · Word layout and résumé optimization
 

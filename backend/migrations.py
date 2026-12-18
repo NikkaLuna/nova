@@ -1,5 +1,5 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 3
+CURRENT_VERSION = 4
 
 
 def install_phase_two(db):
@@ -62,3 +62,19 @@ def install_phase_three(db):
     )""")
     db.execute("CREATE INDEX revisions_by_document ON document_revisions(document_id, revision)")
     db.execute("PRAGMA user_version = 3")
+
+
+def install_phase_four(db):
+    db.execute("""CREATE TABLE discovery_runs (
+        id INTEGER PRIMARY KEY, slot TEXT UNIQUE, trigger TEXT NOT NULL, started_at TEXT NOT NULL,
+        finished_at TEXT, status TEXT NOT NULL, added INTEGER NOT NULL DEFAULT 0,
+        checked INTEGER NOT NULL DEFAULT 0, notices TEXT NOT NULL DEFAULT '[]', search_usage TEXT
+    )""")
+    db.execute("""CREATE TABLE discovery_sources (
+        run_id INTEGER NOT NULL REFERENCES discovery_runs(id), url TEXT NOT NULL, provider TEXT NOT NULL,
+        job_id TEXT REFERENCES jobs(id), employer_url TEXT, availability TEXT NOT NULL,
+        snapshot TEXT, notes TEXT NOT NULL, attempt_id TEXT REFERENCES usage(attempt_id),
+        PRIMARY KEY (run_id, url, provider)
+    )""")
+    db.execute("CREATE INDEX discovery_by_job ON discovery_sources(job_id, run_id)")
+    db.execute("PRAGMA user_version = 4")

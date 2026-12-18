@@ -1,8 +1,8 @@
-# Nova · Phase 3
+# Nova · Phase 4
 
 Nova is a local Windows dashboard for reviewing career opportunities. The offline demo starts with synthetic jobs, including eligible roles, excluded roles and postings that need more evidence. It runs in your browser and stores decisions on your computer.
 
-If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of it first. Your jobs, decisions, inventory and evaluations carry over. Run Setup once after updating, because Phase 3 adds the python-docx package.
+If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of it first. Your jobs, decisions, inventory and evaluations carry over. Run Setup once after updating, because Phase 3 adds the python-docx package. Phase 4 upgrades the database to version 4 the same way, after its own verified backup.
 
 ## Launch on Windows
 
@@ -45,7 +45,23 @@ URL analysis needs internet access. Nova tries the public job APIs for Greenhous
 
 The default analysis path makes no OpenAI requests. An optional extraction fallback can recover some explicit requirements from public posting text. It sends only bounded public posting excerpts and uses Nova’s shared budget guard. To opt in, install `requirements-extraction.txt` in Nova’s virtual environment, supply `OPENAI_API_KEY` in the local launch environment, and set `NOVA_ENABLE_OPENAI_EXTRACTION=1` before starting Nova. Review the pinned model’s current rates before opting in. Private inventory and scoring stay local. The paid fallback has mock test coverage.
 
-**Run now**, discovery preferences, and the **Ask Nova** preview show where future features fit. Live discovery, chat and tracking belong to later phases.
+## Find new jobs automatically (Phase 4)
+
+Nova can check employer job boards for you and, if you allow it, search the web. It never applies, signs in, emails or sends your profile anywhere.
+
+1. Open **Settings → Discovery** and click **Add employer board**. Choose Greenhouse or Ashby and type the board name from the employer's job link (for `job-boards.greenhouse.io/acme/jobs/123` the name is `acme`). Add up to six. These checks are free.
+2. Optional, paid: tick **OpenAI web search**. Each run costs at most $0.22 from Nova's $1 daily budget, and Nova keeps part of the budget for résumés and letters. It needs `requirements-extraction.txt` installed and `OPENAI_API_KEY` set for your Windows user. Without a key or budget, search pauses and the employer boards still run.
+3. Click **Run now** on Home. New eligible jobs appear in Opportunities and are scored like manual ones. Home shows what the last run checked and found, and any problems. Links Nova couldn't verify are listed under **Settings → Discovery → Links to check yourself**; open one and use **Add job** to paste the text.
+
+**Run on a schedule (optional).** Nova doesn't need to be open. To let Windows run discovery at 8:30 AM and 4:30 PM (Mondays only in Passive mode) and a verified backup at 6:30 PM, start Nova once, then run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Register-NovaTasks.ps1 -Action Register
+```
+
+Type `REGISTER` to confirm. The tasks run as you while you're signed in. If the computer was asleep, the missed run happens once when it wakes. `-Action Status` shows the tasks and the last log lines; `-Action Unregister` removes them.
+
+The **Ask Nova** preview shows where chat fits. Chat and application tracking belong to later phases.
 
 ### Personal inventory format
 
@@ -120,11 +136,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Backup-Nova.ps1 -Actio
 3. Type `RESTORE` when asked. Nova checks the backup, saves a backup of your current data first (marked "Before a restore"), then restores. If anything fails, your current data stays as it was.
 4. Start Nova again. If the backup came from an older version, Nova upgrades it on start after taking another backup.
 
-If Nova runs on a different port, add `-Port <number>` so the script can confirm Nova is stopped. Nova never deletes backups. Remove old ones yourself once you have newer verified copies. An older `phase1-demo.sqlite3.v1.bak` file from the Phase 2 upgrade may also exist. Nova leaves it alone.
+If Nova runs on a different port, add `-Port <number>` so the script can confirm Nova is stopped. The optional 6:30 PM scheduled backup (see Find new jobs automatically) keeps the last 7 daily, 4 weekly and 12 monthly scheduled copies and removes older *scheduled* ones only after a new backup verifies. Nova never deletes manual, before-upgrade or before-restore backups. An older `phase1-demo.sqlite3.v1.bak` file from the Phase 2 upgrade may also exist. Nova leaves it alone.
 
 ## Diagnose or run tests
 
-To see the local service status, build status, database path and latest backup, run this from a second PowerShell window.
+To see the local service status, build status, database path, latest backup, scheduled tasks and the last discovery run, run this from a second PowerShell window.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-Nova.ps1

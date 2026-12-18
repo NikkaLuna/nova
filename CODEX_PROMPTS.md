@@ -19,6 +19,8 @@ Follow WORD_TEMPLATE.md. Implement phase 3 using a synthetic two-page Word templ
 ## 4 · Discovery
 Implement phase 4 from DISCOVERY.md using simulated Responses API web search results and permitted employer feed fixtures. Demonstrate daily scheduling, safe retrieval, conservative deduplication, evaluation reuse, catch-up and the shared budget under competing usage. Leave paid services and Windows tasks disabled until owner activation. No email setup.
 
+Status (Dec 18, 2026): implemented on `phase-4-discovery`, pending owner review. See DEVELOPMENT_HANDOFF.md.
+
 ## 5 · Applications
 Implement phase 5 including every approved status, dashboard reminders, interview preparation and a collapsible Ask Nova panel. Verify read-only chat and the separation between drafts and applications.
 

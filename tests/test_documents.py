@@ -9,12 +9,12 @@ import pytest
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 
-from backend.backup import backup_root, create_backup, documents_dir, list_backups, restore_backup, verify_backup
+from backend.backup import TABLES, backup_root, create_backup, documents_dir, list_backups, restore_backup, verify_backup
 from backend.budget import Budget, BudgetExceeded
 from backend.documents import Approve, Documents, Revise
 from backend.inventory import Inventory, Review
 from backend.main import create_app
-from backend.migrations import install_phase_two
+from backend.migrations import CURRENT_VERSION, install_phase_three, install_phase_two
 from backend.openai_drafting import OpenAIDrafting, Proposal, ProposedLine
 from backend.profile import Edit, Review as ProfileReview, json_suggestions, markdown_suggestions
 from backend.screening import JobInput
@@ -368,8 +368,29 @@ def test_v2_database_upgrades_after_verified_backup(tmp_path):
     assert copy.reason == "pre-migration-v2" and copy.schema_version == 2
     verify_backup(path, copy.name)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (CURRENT_VERSION,)
         assert db.execute("SELECT state FROM jobs WHERE id = 'sample-1'").fetchone() == ("saved",)
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert set(TABLES[CURRENT_VERSION]) <= tables
+
+
+def test_v3_database_upgrades_to_discovery_schema_after_verified_backup(tmp_path):
+    path = tmp_path / "nova.sqlite3"
+    store = Store(path)
+    with store.connect(write=True) as db:
+        store.initialize_phase_one(db)
+        install_phase_two(db)
+        install_phase_three(db)
+    store.decide("sample-1", "dismiss", "Not now")
+    store.initialize()
+    (copy,) = list_backups(path)
+    assert copy.reason == "pre-migration-v3" and copy.schema_version == 3
+    assert set(copy.record_counts) == set(TABLES[3])
+    verify_backup(path, copy.name)
+    after = create_backup(path, "manual")
+    assert after.schema_version == 4 and set(after.record_counts) == set(TABLES[4])
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT state FROM jobs WHERE id = 'sample-1'").fetchone() == ("dismissed",)
 
 
 def test_document_api_flow(tmp_path):

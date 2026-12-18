@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from .fixtures import sample_jobs
 from .job_urls import url_identity
 from .backup import create_backup
-from .migrations import CURRENT_VERSION, install_phase_three, install_phase_two
+from .migrations import CURRENT_VERSION, install_phase_four, install_phase_three, install_phase_two
 from .screening import JobInput, Screening, screen
 
 
@@ -80,6 +80,8 @@ class Store:
                 install_phase_two(db)
             if version < 3:
                 install_phase_three(db)
+            if version < 4:
+                install_phase_four(db)
 
     def initialize_phase_one(self, db):
         db.execute("""CREATE TABLE jobs (
@@ -172,6 +174,10 @@ class Store:
         for row in db.execute("SELECT id, json_extract(snapshot, '$.url') AS url FROM jobs WHERE id != ?", (omit,)):
             if row["url"] and url_identity(row["url"]) == identity:
                 return row["id"]
+        for row in db.execute("""SELECT DISTINCT job_id, url, employer_url FROM discovery_sources
+            WHERE job_id IS NOT NULL AND job_id != ? AND availability = 'verified'""", (omit,)):
+            if any(value and url_identity(value) == identity for value in (row["url"], row["employer_url"])):
+                return row["job_id"]
         return None
 
     def decide(self, job_id: str, action: str, note: str) -> Job:

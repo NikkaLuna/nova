@@ -268,6 +268,7 @@ def page_data(page, url: str, hosted: bool) -> dict:
             "regions": regions, "employment": " ".join(str(value) for value in sequence(job.get("employmentType"))),
             "industry": job.get("industry"), "posted": job.get("datePosted"),
             "pay": structured_pay(object_or_empty(job.get("baseSalary"))),
+            "canonical": job.get("url"),
             "provider": "JobPosting JSON-LD" if job else "Public HTML"}
 
 
@@ -384,7 +385,7 @@ class PostingExtractor:
     def __init__(self, transport=None):
         self.transport = transport or PublicFetch()
 
-    def retrieve(self, url: str):
+    def retrieve(self, url: str, *, discovery=False):
         https_parts(url)
         board = board_for(url)
         if board:
@@ -419,4 +420,19 @@ class PostingExtractor:
                     raise RetrievalError("The posting is unavailable or expired.", error.status) from error
                 raise
             provider = data["provider"]
+            if discovery:
+                if provider != "JobPosting JSON-LD":
+                    raise RetrievalError("This source needs manual review. Nova could not verify an individual posting.")
+                canonical = data.get("canonical")
+                if isinstance(canonical, str) and board_for(canonical):
+                    https_parts(canonical)
+                    original, warnings, original_provider = self.retrieve(canonical)
+                    if (original.title.casefold() == plain(data.get("title")).casefold()
+                        and original.company and original.company.casefold() == plain(data.get("company")).casefold()):
+                        indexed, indexed_warnings = normalize_job(url, data)
+                        if indexed.salary_min is not None and original.salary_min is not None and (
+                            indexed.salary_min, indexed.salary_max
+                        ) != (original.salary_min, original.salary_max):
+                            warnings.append("The index and employer report different salary ranges. The employer range is shown.")
+                        return original, [*warnings, *indexed_warnings], original_provider
         return *normalize_job(url, data), provider

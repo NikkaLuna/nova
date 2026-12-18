@@ -40,6 +40,17 @@ Phase 3 as implemented (Dec 18) • tests/test_documents.py uses a synthetic tem
 - the v2→v3 upgrade with a pre-migration backup
 - the API flow
 
+Phase 4 as implemented (Dec 18) • tests/test_discovery.py runs DISCOVERY.md's offline acceptance cases with fixture feeds, a fake OpenAI client and temporary databases:
+- one role from an employer feed, a web result and manual intake grouped into one job with both links; a different requisition ID kept separate; replay keeping decisions and reusing evaluations
+- confirmed exclusion with no evaluation call, expired posting, missing date, conflicting pay kept unknown, hostile listing text kept inert
+- invented links (model text) ignored, generic pages, non-JSON-LD pages, blocked redirects and non-HTTPS links kept for manual review, 404 as expired, pasted intake still available
+- the retrieval policy against DNS rebinding, cross-site and HTTP redirects and oversized bodies
+- the 22¢ reservation, reconciliation, `store=False`, one tool call and no personal identifiers in the request; extra search actions keep the reservation, a 4xx refusal releases it, a timeout keeps it
+- $0.08 left refusing a 9¢ request, the writing floor blocking search while a racing document reservation still fits once, free feeds and intake still working
+- morning, afternoon, catch-up, manual, passive weekly, missing mode and an overlapping run; restored-job and owner-edit refresh rules
+- `GET` endpoints never running discovery; settings validation; 7/4/12 rotation; scheduled backup sparing other backups; runner CLI and log
+The v3→v4 upgrade test checks the pre-migration backup and the new tables. The Edge suite covers Run now with no sources and saving discovery settings without network requests. Real checks: one public Greenhouse board through `python -m backend.runner discover` on a temporary database; `Register-NovaTasks.ps1` status mode and in-memory task definitions (no task registered).
+
 Streamlined workflow (Dec 18) • tests/test_streamlined_documents.py covers:
 - one-time setup in place of individual approvals: trust leaves review states unchanged, and rejected facts are never usable
 - differing wording shown but not asked about; new items asking once

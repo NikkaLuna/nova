@@ -14,6 +14,7 @@ export interface Backup {
 export function backupReason(reason: string) {
   if (reason === "manual") return "Manual backup";
   if (reason === "pre-restore") return "Before a restore";
+  if (reason === "scheduled") return "Scheduled daily backup";
   const upgrade = /^pre-migration-v(\d+)$/.exec(reason);
   if (upgrade) return `Before upgrading from version ${upgrade[1]}`;
   return reason.replaceAll("-", " ");

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
 import { api, centralDate, salary, status, type Job, type JobInput } from "./jobs";
+import { JobSources } from "./discovery";
 import { MatchingPanel, type Evaluation } from "./matching";
 
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -293,6 +294,7 @@ export function JobDetails({ job, decide, edit, busy, refresh }: {
     <section><h3>Posting description</h3>
       <p className="description">{job.description || "Description missing. Open Edit posting and paste the original text."}</p>
     </section>
+    {!job.synthetic && <JobSources jobId={job.id} />}
     <MatchingPanel jobId={job.id} changed={refresh} deferred={job.evaluationDeferred} synthetic={job.synthetic}
       blocked={job.screening.status === "exclude" || !job.description || !job.title || !job.company} />
     <section><h3>Decision history</h3>

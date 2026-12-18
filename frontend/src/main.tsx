@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { Backups } from "./backups";
 import { Constellation, Moon, Orbit } from "./celestial";
+import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, type DiscoveryOverview, type DiscoveryRun } from "./discovery";
 import { DocumentsPage, ResumeSettings } from "./documents";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
@@ -38,8 +39,9 @@ function documentRequest() {
     ? { jobId: decodeURIComponent(jobId), kind } as const : undefined;
 }
 
-function Sidebar({ page, preferences, setMode, busy }: {
+function Sidebar({ page, preferences, setMode, busy, discovery }: {
   page: Page; preferences?: Preferences; setMode: (mode: Preferences["mode"]) => void; busy: boolean;
+  discovery?: DiscoveryOverview;
 }) {
   return <aside className="sidebar">
     <a href="#home" className="brand" aria-label="Nova home"><Moon /><span>Nova</span></a>
@@ -57,7 +59,7 @@ function Sidebar({ page, preferences, setMode, busy }: {
             {mode === "active" ? "Active" : "Passive"}</button>;
         })}
       </div>
-      <span>Discovery offline</span>
+      <span>{discoveryLabel(discovery)}</span>
     </div>
   </aside>;
 }
@@ -107,8 +109,9 @@ function AskPreview() {
   </details>;
 }
 
-function Home({ data, add, open, showRecommended }: {
+function Home({ data, add, open, showRecommended, discovery, runNow, busy }: {
   data: Dashboard; add: () => void; open: (job: Job) => void; showRecommended: () => void;
+  discovery?: DiscoveryOverview; runNow: () => void; busy: boolean;
 }) {
   const hasPersonalEvaluation = data.jobs.some(job => !job.synthetic && job.evaluation);
   const rankedJobs = data.jobs.filter(job => job.synthetic !== hasPersonalEvaluation);
@@ -118,11 +121,12 @@ function Home({ data, add, open, showRecommended }: {
   return <>
     <header className="hero">
       <h1>{greeting()}, {data.settings.first_name}</h1>
-      <p className="hero-meta"><span>{hasPersonalEvaluation ? "Offline · Personal matches" : "Offline demo · Sample jobs"}</span><span>Remote only</span><span>$110k minimum</span></p>
+      <p className="hero-meta"><span>{hasPersonalEvaluation ? "Personal matches" : "Offline demo · Sample jobs"}</span><span>Remote only</span><span>$110k minimum</span></p>
       <div className="hero-actions">
         <button className="primary" onClick={add}><Plus /> Add job</button>
-        <button className="primary inactive" disabled title="Live discovery arrives in Phase 4">Run now</button>
+        <button className="primary" disabled={busy || !discovery} onClick={runNow}>{busy ? "Working…" : "Run now"}</button>
       </div>
+      <DiscoveryStatus overview={discovery} />
     </header>
     <div className="tiles" aria-label="Dashboard totals">
       <button className="tile sage" onClick={showRecommended}><Orbit /><span className="tile-number"><strong>{shortlist.length}</strong>Strong matches</span></button>
@@ -186,7 +190,10 @@ function Listings({ jobs, saved, filter, setFilter, add, open }: {
   </>;
 }
 
-function Settings({ data, change, busy }: { data: Dashboard; change: (settings: Preferences) => void; busy: boolean }) {
+function Settings({ data, change, busy, discovery, discoveryChanged }: {
+  data: Dashboard; change: (settings: Preferences) => void; busy: boolean;
+  discovery?: DiscoveryOverview; discoveryChanged: () => Promise<void>;
+}) {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -199,14 +206,16 @@ function Settings({ data, change, busy }: { data: Dashboard; change: (settings: 
       <form onSubmit={submit}><label>First name<input name="first_name" required maxLength={50} defaultValue={data.settings.first_name} /></label>
         <button className="primary" disabled={busy}>Save preferences</button></form>
     </section>
-    <section className="card settings"><h2>Offline demo</h2>
+    <section className="card settings"><h2>Status</h2>
       <dl className="facts">
         <div><dt>Demo loaded</dt><dd>{centralDate(data.settings.seeded_at)}</dd></div>
-        <div><dt>Live discovery</dt><dd>Offline</dd></div>
-        <div><dt>Preferred mode</dt><dd className="capitalize">{data.settings.mode}</dd></div>
-        <div><dt>Search spend</dt><dd>$0 · Offline</dd></div>
+        <div><dt>Discovery</dt><dd>{discoveryLabel(discovery)}</dd></div>
+        <div><dt>Preferred mode</dt><dd className="capitalize">{data.settings.mode}
+          {data.settings.mode === "active" ? " · 8:30 AM and 4:30 PM" : " · Mondays 8:30 AM"}</dd></div>
+        <div><dt>Last run</dt><dd>{runSummary(discovery?.last_run)}</dd></div>
       </dl>
     </section>
+    <DiscoverySettingsPanel overview={discovery} changed={discoveryChanged} />
     <ResumeSettings />
     <SimulatedBudget />
     <Backups />
@@ -217,6 +226,7 @@ function App() {
   const [page, setPage] = useState<Page>(currentPage);
   const [hash, setHash] = useState(location.hash);
   const [data, setData] = useState<Dashboard>();
+  const [discovery, setDiscovery] = useState<DiscoveryOverview>();
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, setSelection] = useState<string>();
   const [form, setForm] = useState<"add" | "edit">();
@@ -233,9 +243,13 @@ function App() {
     })) });
   }
 
+  // Reading discovery state never starts a run. Only Run now and the scheduled runner do.
+  const refreshDiscovery = async () => setDiscovery(await api<DiscoveryOverview>("/discovery"));
+
   async function load() {
     setError("");
     setLoading(true);
+    void refreshDiscovery().catch(() => setDiscovery(undefined));
     try {
       await refresh();
     } catch (failure) {
@@ -286,6 +300,11 @@ function App() {
     setData(previous => previous && { ...previous, settings: { ...previous.settings, ...updated } });
     setNotice("Preference saved.");
   });
+  const runNow = () => mutate(async () => {
+    const run = await api<DiscoveryRun>("/discovery/run", "POST");
+    await Promise.all([refresh(), refreshDiscovery()]);
+    setNotice(runSummary(run));
+  });
   const saveForm = (input: JobInput) => mutate(async () => {
     const editing = form === "edit" && selected;
     const job = await api<Job>(editing ? `/jobs/${selected.id}` : "/jobs", editing ? "PUT" : "POST", input);
@@ -298,7 +317,7 @@ function App() {
   });
 
   return <div className="app">
-    <Sidebar page={page} preferences={data?.settings} busy={busy}
+    <Sidebar page={page} preferences={data?.settings} busy={busy} discovery={discovery}
       setMode={mode => { if (data) void preferences({ first_name: data.settings.first_name, mode }); }} />
     <main id="main">
       <Constellation />
@@ -307,11 +326,13 @@ function App() {
           {!data && <button className="outline" onClick={() => void load()}>Retry</button>}</div>}
         {notice && !selected && !form && <p className="notice" role="status">{notice}</p>}
         {loading && !data && <p className="loading" role="status">Loading Nova…</p>}
-        {data && page === "home" && <Home data={data} add={add} open={open} showRecommended={showRecommended} />}
+        {data && page === "home" && <Home data={data} add={add} open={open} showRecommended={showRecommended}
+          discovery={discovery} runNow={() => void runNow()} busy={busy} />}
         {data && (page === "opportunities" || page === "saved") && <Listings key={page}
           jobs={page === "saved" ? data.jobs.filter(job => job.state === "saved") : data.jobs}
           saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open} />}
-        {data && page === "settings" && <Settings data={data} change={next => void preferences(next)} busy={busy} />}
+        {data && page === "settings" && <Settings data={data} change={next => void preferences(next)} busy={busy}
+          discovery={discovery} discoveryChanged={refreshDiscovery} />}
         {data && page === "experience" && <Experience changed={refresh} />}
         {data && page === "documents" && <DocumentsPage key={hash} jobs={data.jobs} request={documentRequest()} />}
       </div>

@@ -1,0 +1,67 @@
+"""Headless entry point for Windows Task Scheduler. Registration is opt-in through Register-NovaTasks.ps1.
+
+    python -m backend.runner discover [--scheduled]
+    python -m backend.runner backup
+
+Each run appends one status line (no job text, profile or credentials) to nova-runner.log beside the database.
+"""
+import argparse
+import sqlite3
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .backup import BackupError, scheduled_backup
+from .discovery import Discovery
+from .store import Store, default_db
+
+
+LOG_LINES = 500
+
+
+def log(db_path: Path, message: str):
+    path = db_path.with_name("nova-runner.log")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()[-(LOG_LINES - 1):] if path.is_file() else []
+        lines.append(f"{datetime.now(UTC).isoformat(timespec='seconds')} {message}")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m backend.runner", description="Nova scheduled tasks")
+    parser.add_argument("--db", type=Path, help="Database path (defaults to NOVA_DB_PATH or %%LOCALAPPDATA%%\\Nova)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    discover = commands.add_parser("discover", help="Run job discovery")
+    discover.add_argument("--scheduled", action="store_true", help="Run only if a scheduled slot is due")
+    commands.add_parser("backup", help="Create the daily verified backup and rotate scheduled backups")
+    args = parser.parse_args(argv)
+    db_path = args.db or default_db()
+    if not db_path.is_file():
+        # Never create an empty database from a background task. Start Nova once first.
+        log(db_path, f"{args.command}: skipped, no Nova database yet")
+        print("No Nova database yet. Start Nova once before scheduling tasks.", file=sys.stderr)
+        return 2
+    try:
+        if args.command == "backup":
+            result = scheduled_backup(db_path)
+            message = (f"backup: {result['status']} {result['created'] or ''} "
+                       f"removed {len(result['removed'])}").replace("  ", " ")
+        else:
+            store = Store(db_path)
+            store.initialize()
+            result = Discovery(store).run(scheduled=args.scheduled)
+            message = (f"discover: {result['status']} checked {result.get('checked', 0)} added {result.get('added', 0)}"
+                       + "".join(f" | {notice}" for notice in result.get("notices") or []))
+    except (BackupError, OSError, RuntimeError, sqlite3.Error) as error:
+        log(db_path, f"{args.command}: failed: {error}")
+        print(f"{args.command} failed: {error}", file=sys.stderr)
+        return 1
+    log(db_path, message)
+    print(message)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -18,6 +18,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ValidationError
 
@@ -38,6 +39,7 @@ TABLES = {
     3: ("jobs", "decisions", "settings", "facts", "evaluations", "deferred_evaluations", "usage",
         "profile_items", "templates", "documents", "document_revisions", "document_facts"),
 }
+TABLES[4] = (*TABLES[3], "discovery_runs", "discovery_sources")
 
 
 class BackupError(RuntimeError):
@@ -276,6 +278,48 @@ def list_backups(db_path: Path) -> list[BackupInfo]:
 
 def verify_backup(db_path: Path, name: str) -> BackupInfo:
     return verify_folder(folder_for(db_path, name), name)
+
+
+SCHEDULED = "scheduled"
+RETAIN = {"daily": 7, "weekly": 4, "monthly": 12}
+CENTRAL = ZoneInfo("America/Chicago")
+
+
+def retained(backups: list[BackupInfo]) -> set[str]:
+    """Names to keep: the newest scheduled backup of each of the last 7 days, 4 ISO weeks and 12 months."""
+    keep = set()
+    newest_first = sorted(backups, key=lambda item: item.created_at, reverse=True)
+    for period, count in RETAIN.items():
+        seen = []
+        for item in newest_first:
+            local = datetime.fromisoformat(item.created_at).astimezone(CENTRAL)
+            key = (local.date() if period == "daily" else local.isocalendar()[:2] if period == "weekly"
+                   else (local.year, local.month))
+            if key not in seen:
+                seen.append(key)
+                if len(seen) > count:
+                    break
+                keep.add(item.name)
+    return keep
+
+
+def scheduled_backup(db_path: Path, now: datetime | None = None) -> dict:
+    """The 18:30 Central backup. Rotation runs only after the new backup verifies, and only ever removes
+    earlier scheduled backups. Manual, pre-migration and pre-restore backups are never deleted."""
+    db_path = Path(db_path)
+    today = (now or datetime.now(UTC)).astimezone(CENTRAL).date()
+    current = [item for item in list_backups(db_path) if item.reason == SCHEDULED and item.problem is None]
+    if any(datetime.fromisoformat(item.created_at).astimezone(CENTRAL).date() == today for item in current):
+        return {"status": "up_to_date", "created": None, "removed": []}
+    created = create_backup(db_path, SCHEDULED)
+    scheduled = [item for item in list_backups(db_path) if item.reason == SCHEDULED and item.problem is None]
+    keep = retained(scheduled) | {created.name}
+    removed = []
+    for item in scheduled:
+        if item.name not in keep:
+            shutil.rmtree(folder_for(db_path, item.name))
+            removed.append(item.name)
+    return {"status": "created", "created": created.name, "removed": removed}
 
 
 def preserve_raw(db_path: Path) -> Path:

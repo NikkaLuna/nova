@@ -13,6 +13,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .backup import BackupError, BackupInfo, create_backup, list_backups, verify_backup
 from .budget import Balance, BudgetExceeded
+from .discovery import Discovery, DiscoverySettings
+from .discovery_web import MAX_CENTS as SEARCH_MAX_CENTS
 from .documents import Approve, DocumentSettings, DocumentView, Documents, Revise, SetupConfirm, TemplateInfo
 from .evaluation import EvaluationUnavailable, Matching
 from .evidence import Evaluation, EvaluationSummary
@@ -95,12 +97,13 @@ def duplicate_error():
 
 
 def create_app(db_path: Path | None = None, extractor: PostingExtractor | None = None,
-               renderer: Renderer | None = None, drafter=None) -> FastAPI:
+               renderer: Renderer | None = None, drafter=None, web=None) -> FastAPI:
     store = Store(db_path or default_db())
     inventory = Inventory(store)
     matching = Matching(store)
     postings = extractor or PostingExtractor()
     optional_ai = OptionalExtraction(matching.budget)
+    discovery = Discovery(store, matching, postings, web)
     documents = Documents(store, matching.budget, renderer=renderer or WordRenderer(), drafter=drafter,
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
 
@@ -114,7 +117,27 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
 
     @app.get("/api/health")
     def health():
-        return {"app": "Nova", "phase": 3, "mode": "offline"}
+        return {"app": "Nova", "phase": 4, "mode": "local"}
+
+    # Reading discovery state never starts a run or any paid work. Only Run now and the scheduled runner do.
+    @app.get("/api/discovery")
+    def discovery_overview():
+        return {**discovery.overview(), "search_max_cents": SEARCH_MAX_CENTS}
+
+    @app.put("/api/discovery/settings")
+    def discovery_settings(settings: DiscoverySettings) -> DiscoverySettings:
+        try:
+            return discovery.configure(settings)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
+    @app.post("/api/discovery/run")
+    def run_discovery():
+        return discovery.run()
+
+    @app.get("/api/jobs/{job_id}/sources")
+    def job_sources(job_id: str):
+        return discovery.sources(job_id)
 
     @app.get("/api/dashboard", response_model=Dashboard)
     def dashboard():

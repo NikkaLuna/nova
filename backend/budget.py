@@ -51,7 +51,8 @@ class Budget:
                        day_used_cents=daily, month_used_cents=monthly)
 
     def reserve(self, *, feature: str, price_version: str, cents: int | None,
-                evaluation: bool, now: datetime | None = None) -> str:
+                evaluation: bool, now: datetime | None = None,
+                keep_day_cents: int = 0, keep_month_cents: int = 0) -> str:
         if cents is None or not price_version:
             raise BudgetExceeded("A known price and cost bound are required.")
         if cents < 0:
@@ -60,7 +61,8 @@ class Budget:
         with self.store.connect(write=True) as db:
             day, month = periods(now or datetime.now(UTC))
             remaining = self._balance(db, day, month)
-            if cents > min(remaining.day_remaining_cents, remaining.month_remaining_cents):
+            if cents > min(remaining.day_remaining_cents - keep_day_cents,
+                           remaining.month_remaining_cents - keep_month_cents):
                 raise BudgetExceeded("Simulated cost would exceed the daily or monthly budget.")
             if evaluation and remaining.evaluations_remaining < 1:
                 raise BudgetExceeded("The simulated daily evaluation limit has been reached.")

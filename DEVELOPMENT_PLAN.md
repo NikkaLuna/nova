@@ -20,9 +20,9 @@ The owner chose to pull backup and restore forward from phase 6 before phase 3, 
 | 1. Offline dashboard | Done |
 | 2. Evidence and matching | Done |
 | 6a. Backup and restore, pulled forward | Done. Verified, uniquely named manual and pre-migration backups. Offline restore with approval and a pre-restore copy. See ARCHITECTURE.md. |
-| 3. Word workflow | Implemented and checkpointed (Dec 18), **not yet approved**. Open: excessive page-two white space on generated résumés. Streamlined at the owner's request the same day. One-time setup (template, profile, trusted inventory); one-click Generate with automatic validation, ATS analysis, Word page fitting and export; preview with Edit, Regenerate and Download; OpenAI tailoring as a Settings opt-in with local fallback. Exports are write-once and covered by backups. See DEVELOPMENT_HANDOFF.md. |
-| 4. Discovery | Next. Add the 18:30 Central scheduled backup and 7/4/12 rotation with the opt-in Task Scheduler activation. |
+| 3. Word workflow | Done and approved by the owner (Dec 18). Further page-two whitespace optimization is an optional, low-priority enhancement. Recovery checkpoint `67fd12b`; final layout `a6cba93`. Streamlined at the owner's request the same day. One-time setup (template, profile, trusted inventory); one-click Generate with automatic validation, ATS analysis, Word page fitting and export; preview with Edit, Regenerate and Download; OpenAI tailoring as a Settings opt-in with local fallback. Exports are write-once and covered by backups. See DEVELOPMENT_HANDOFF.md. |
+| 4. Discovery | Implemented Dec 18, **pending owner review**. Employer feeds, opt-in paid web search, Run now, schedules with catch-up, review list, opt-in Task Scheduler, scheduled backup with 7/4/12 rotation. See DEVELOPMENT_HANDOFF.md. |
 | 5. Tracking | Planned |
-| 6. Reporting and release | Planned. Remaining backup scope: rotation, clean-install and upgrade tests. |
+| 6. Reporting and release | Planned. Remaining backup scope: clean-install and upgrade tests, off-device copies. |
 
 Each phase that changes the schema must add a migration step and the backup table list described in ARCHITECTURE.md. DEVELOPMENT_HANDOFF.md records progress within the current step.

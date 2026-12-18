@@ -19,9 +19,22 @@ Write-Host "Documents folder $DocumentsDir (exists $(Test-Path -LiteralPath $Doc
 $WordInstalled = Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\Word.Application\CurVer'
 Write-Host "Word page checks $(if ($env:NOVA_WORD_CHECK -eq '0') { 'turned off by NOVA_WORD_CHECK' } elseif ($WordInstalled) { 'available' } else { 'unavailable - manual page confirmation' })"
 Write-Host "OpenAI drafting $(if ($env:NOVA_ENABLE_OPENAI_DRAFTING -eq '1') { 'enabled for this session' } else { 'off' })"
+foreach ($TaskName in 'Nova Discovery', 'Nova Backup') {
+    $Task = Get-ScheduledTask -TaskPath '\Nova\' -TaskName $TaskName -ErrorAction SilentlyContinue
+    Write-Host "$TaskName task $(if ($Task) { $Task.State } else { 'not registered (opt in with Register-NovaTasks.ps1)' })"
+}
+$RunnerLog = Join-Path (Split-Path -Parent $DataFile) 'nova-runner.log'
+if (Test-Path -LiteralPath $RunnerLog) { Write-Host "Last runner entry $(Get-Content -LiteralPath $RunnerLog -Tail 1)" }
+Write-Host "OpenAI key for paid search $(if ($env:OPENAI_API_KEY) { 'present in this session' } else { 'absent - web search stays paused' })"
 try {
     $Health = Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
     Write-Host "Local service $($Health.app) phase $($Health.phase) mode $($Health.mode)"
+    try {
+        $Discovery = Invoke-RestMethod "http://127.0.0.1:$Port/api/discovery" -TimeoutSec 2
+        Write-Host "Discovery boards $($Discovery.settings.feeds.Count), paid search $($Discovery.settings.paid_search), last run $(if ($Discovery.last_run) { "$($Discovery.last_run.status) $($Discovery.last_run.finished_at)" } else { 'never' })"
+    } catch {
+        Write-Host 'Discovery status unavailable. Restart Nova to load Phase 4.'
+    }
 } catch {
     Write-Host 'Local service is stopped or unavailable. Run Start-Nova.ps1.'
 }

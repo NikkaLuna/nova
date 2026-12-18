@@ -17,7 +17,8 @@ test("dashboard matches the reference structure and respects reduced motion", as
   await expect(page.getByText("Offline demo · Sample jobs")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Today’s shortlist" })).toBeVisible();
   await expect(page.getByText("5Strong matches")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Run now" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Run now" })).toBeEnabled();
+  await expect(page.getByText("Discovery has not run yet.")).toBeVisible();
   await expect(page.locator(".ask").getByText("Preview")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add job" })).toHaveCSS("transition-duration", "0s");
   await expect(page.locator(".shimmer")).toHaveCSS("animation-name", "none");
@@ -271,4 +272,28 @@ test("generate a finished résumé in one click after a one-time setup", async (
   await page.goto("/#settings");
   await expect(page.getByLabel("Use OpenAI to tailor wording and choose the strongest accomplishments")).not.toBeChecked();
   await expect(page.getByLabel(/Trust my master inventory/)).toBeChecked();
+});
+
+test("Run now explains missing sources and discovery settings save without running", async ({ page }) => {
+  const nonlocal: string[] = [];
+  page.on("request", request => {
+    if (!request.url().startsWith("http://127.0.0.1:8876/")) nonlocal.push(request.url());
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Run now" }).click();
+  await expect(page.locator(".notice")).toContainText("Add an employer feed or turn on web search");
+  await page.goto("/#settings");
+  const panel = page.locator(".discovery-settings");
+  await expect(panel.getByRole("heading", { name: "Discovery" })).toBeVisible();
+  await expect(panel.getByRole("checkbox")).not.toBeChecked();
+  await panel.getByRole("button", { name: "Add employer board" }).click();
+  await panel.getByLabel("Board name").fill("synthetic-board");
+  await panel.getByRole("button", { name: "Save discovery settings" }).click();
+  await expect(panel.getByText("Discovery settings saved.")).toBeVisible();
+  await expect(page.locator(".mode span")).toHaveText("Discovery · 1 board");
+  await expect(panel.getByText("No unverified links.")).toBeVisible();
+  await panel.getByRole("button", { name: "Remove" }).click();
+  await panel.getByRole("button", { name: "Save discovery settings" }).click();
+  await expect(page.locator(".mode span")).toHaveText("Discovery not set up");
+  expect(nonlocal).toEqual([]);
 });

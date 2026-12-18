@@ -1,6 +1,6 @@
 # Nova status
 
-Phases 1–3 are complete. The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
+Phases 1–3 are complete and approved. **Phase 4 (discovery) is implemented and pending the owner's review.** The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
 
 Nova serves the local dashboard, sample and manual jobs, screening, save/dismiss/restore, and decision history. Nova matches manual postings automatically on inventory import and on posting creation or updates. Approval is optional for matching. Evaluations that cite unreviewed entries are provisional and rejected facts are excluded. Evaluation reuse and simulated budget protections remain in place.
 
@@ -16,9 +16,23 @@ Add Job and Edit posting support on-demand URL analysis with editable extracted 
 - Any saved document without a Word file finishes when opened. Failure reasons are shown with a retry.
 - OpenAI tailoring is an optional Settings switch with local fallback.
 
-Backups are verified, uniquely named local copies of the database and the documents folder with SHA-256 manifests. They are made from Settings, from `Backup-Nova.ps1`, or automatically before any database upgrade. Restore runs only offline with explicit approval.
+**Discovery (Phase 4, pending review).**
+- **Run now** on Home checks the employer job boards listed in Settings → Discovery (Greenhouse and Ashby, free) and, only if turned on, one OpenAI web search (at most 22¢ per run, off by default). New jobs are screened and scored like manual ones, freshest first. Home shows what the last run checked and found, and whether it failed, finished with problems or found nothing new.
+- Only links the search tool actually returned are used. Each one must lead to a verifiable individual posting. Anything else is listed under "Links to check yourself" with the reason, and pasted intake always works.
+- The same role found through a board link, an employer feed and manual entry becomes one job with all its links. Different requisition IDs stay separate. Saves, dismissals and history are never changed by a run.
+- Scheduling is opt-in through `Register-NovaTasks.ps1`: discovery at 8:30 AM and 4:30 PM Central in Active mode (Mondays at 8:30 in Passive mode), with one catch-up after sleep, and a verified 6:30 PM backup keeping 7 daily, 4 weekly and 12 monthly scheduled copies.
+
+Backups are verified, uniquely named local copies of the database and the documents folder with SHA-256 manifests. They are made from Settings, from `Backup-Nova.ps1`, automatically before any database upgrade, or daily once scheduling is registered. Restore runs only offline with explicit approval.
 
 ## Verification (December 18, 2026)
+
+Phase 4 (latest):
+- `python -m pytest -q` passed 135 tests: 16 new (15 in tests/test_discovery.py plus the v3→v4 upgrade), with the health and v2 upgrade checks updated. The existing AnyIO deprecation warning appeared.
+- `npm.cmd test` passed 11 tests. `npm.cmd run build` passed. `npm.cmd run test:browser` passed 9 Edge tests, including Run now with no sources and saving discovery settings with no outside requests.
+- Real check: one public Greenhouse employer board through `python -m backend.runner discover` on a temporary database. 12 postings were checked and added, and a second run added 0. Texas eligibility stayed unknown where the posting didn't say.
+- `Register-NovaTasks.ps1` status mode ran, and the task definitions were built in memory. **No task was registered.** No paid request was made. Pricing was checked against OpenAI's published pricing and model pages.
+
+Phase 3:
 
 - Windows NT 10.0.26300, Python 3.12.1, Node.js 22.11.0, Microsoft Word 16.
 - `python -m pytest -q` passed 119 tests against temporary databases and synthetic Word files. The existing AnyIO deprecation warning appeared.
@@ -35,9 +49,14 @@ Backups are verified, uniquely named local copies of the database and the docume
 - OpenAI extraction and drafting are tested with fakes only. No paid request was made.
 - Without Word, page counts must be confirmed by the owner.
 - Documents export as DOCX only.
-- Scheduled backups, rotation and off-device copies are not built yet.
-- Discovery, tracking and reporting remain future work.
+- Off-device backup copies are not built yet.
+- Paid web search is tested only with a fake client. The first real search should be watched in Settings → Budget.
+- Passive mode's separate salary and fit thresholds are not built yet; passive changes only the schedule.
+- Records without a strong identifier (board posting ID or a specific URL) are never merged automatically.
+- A job already in Nova is not removed from view when a later run finds its posting expired. The source row records "expired".
+- Scheduled tasks run only while the owner is signed in.
+- Tracking and reporting remain future work.
 
 ## Next prompt
 
-Implement Phase 4 using [CODEX_PROMPTS.md](CODEX_PROMPTS.md) and [DISCOVERY.md](DISCOVERY.md).
+Owner functional review of Phase 4 (see DEVELOPMENT_HANDOFF.md, "Owner steps"). Do not start Phase 5 until the owner approves Phase 4.
