@@ -57,6 +57,18 @@ test("inspect, save, dismiss and restore jobs through the interface", async ({ p
   await page.getByRole("button", { name: "Python Backend Engineer", exact: true }).click();
   await expect(dialog.getByText("Testing a synthetic dismissal")).toBeVisible();
   await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByLabel("Status filter").selectOption("all");
+  const excluded = page.getByRole("button", { name: "Platform Engineer", exact: true });
+  const toggle = page.getByLabel("Show excluded jobs");
+  await expect(toggle).not.toBeChecked();
+  await expect(excluded).toHaveCount(0);
+  await toggle.check();
+  await expect(excluded).toBeVisible();
+  await page.reload();
+  await expect(toggle).toBeChecked();  // The choice is remembered.
+  await expect(excluded).toBeVisible();
+  await toggle.uncheck();
+  await expect(excluded).toHaveCount(0);
   await page.getByLabel("Status filter").selectOption("excluded");
   await page.getByLabel("Search jobs").fill("Post Oak Systems");
   await page.getByRole("button", { name: "Platform Engineer", exact: true }).click();

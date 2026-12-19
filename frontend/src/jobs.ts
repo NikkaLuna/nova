@@ -116,6 +116,26 @@ export function status(job: Job) {
   return recommended(job) ? "Recommended" : "Eligible";
 }
 
+/** Excluded by screening and not restored by the owner. The record and its reasons stay stored either way. */
+export function isExcluded(job: Job) {
+  return job.screening.status === "exclude" && !job.restored;
+}
+
+/** Excluded jobs are listed only on request: with the toggle, or by choosing the Excluded or Dismissed filter. */
+export function visibleJobs(jobs: Job[], showExcluded: boolean, filter: Filter = "all") {
+  return showExcluded || filter === "excluded" || filter === "dismissed" ? jobs : jobs.filter(job => !isExcluded(job));
+}
+
+const SHOW_EXCLUDED = "nova.showExcluded";
+
+export function loadShowExcluded() {
+  try { return localStorage.getItem(SHOW_EXCLUDED) === "true"; } catch { return false; }
+}
+
+export function saveShowExcluded(show: boolean) {
+  try { localStorage.setItem(SHOW_EXCLUDED, String(show)); } catch { /* Storage is blocked: applies to this visit only. */ }
+}
+
 export function selectJobs(jobs: Job[], filter: Filter, query: string, sort: Sort) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return jobs.filter(job => {
@@ -130,7 +150,7 @@ export function selectJobs(jobs: Job[], filter: Filter, query: string, sort: Sor
       case "eligible": return job.screening.status === "pass" && job.state !== "dismissed";
       case "review": return job.state !== "dismissed" && (job.restored || job.screening.status === "review");
       case "incomplete": return incomplete(job) && job.state !== "dismissed";
-      case "excluded": return job.screening.status === "exclude" && !job.restored && job.state !== "dismissed";
+      case "excluded": return isExcluded(job) && job.state !== "dismissed";
       case "dismissed": return job.state === "dismissed";
       case "sample": return job.synthetic;
       case "manual": return !job.synthetic;

@@ -88,6 +88,10 @@ Cover-letter fix (stabilization, Dec 18):
 - The UnitedHealth Group letter, regenerated in an isolated copy of a verified backup and measured in real Word: 309 words, one page, 78% full, clients named as consulting engagements.
 - Not run: the Edge suite (no frontend change) and a live OpenAI letter.
 
+Excluded jobs hidden by default (Dec 18, night):
+- Opportunities, Saved and Home leave out excluded jobs. **Show excluded jobs** in the listings brings them back, and the choice is remembered in the browser. The Excluded filter always shows them, and restored jobs stay visible.
+- Display only: records, reasons, deduplication, analytics and screening are unchanged. 16 Vitest, the build and 11 Edge tests passed. Backend tests were not rerun because no backend file changed.
+
 Software engineering focus (Dec 18, night):
 - Search, scoring and recommendations target software, backend and AI engineering first. Data roles are secondary, and ETL, SQL, reporting and BI work ranks lower. Edit the lists in Settings → Discovery.
 - 160 pytest (4 new in tests/test_roles.py), 15 Vitest, the build and 11 Edge tests passed. No TheirStack or OpenAI call was made.

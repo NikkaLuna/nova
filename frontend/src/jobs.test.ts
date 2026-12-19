@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { greeting, recommended, salary, selectJobs, status, type Job } from "./jobs";
+import { greeting, recommended, salary, selectJobs, status, visibleJobs, type Job } from "./jobs";
 
 const sample: Job = {
   id: "first", title: "Python Backend Engineer", company: "Juniper Harbor", description: "Maintain Python APIs.",
@@ -27,6 +27,14 @@ describe("opportunity presentation", () => {
     expect(status(restored)).toBe("Restored for review");
     expect(selectJobs([restored], "review", "", "match")).toEqual([restored]);
     expect(selectJobs([restored], "excluded", "", "match")).toEqual([]);
+  });
+  it("hides excluded jobs unless asked, and keeps restored ones", () => {
+    const excluded: Job = { ...sample, id: "out", screening: { status: "exclude", findings: [] } };
+    const restored: Job = { ...excluded, id: "back", restored: true };
+    const all = [sample, excluded, restored];
+    expect(visibleJobs(all, false).map(job => job.id)).toEqual(["first", "back"]);
+    expect(visibleJobs(all, true)).toEqual(all);
+    expect(visibleJobs([excluded], false, "excluded")).toEqual([excluded]);
   });
   it("keeps unknown and exact pay values distinct", () => {
     expect(salary(sample)).toBe("$125k–$145k");

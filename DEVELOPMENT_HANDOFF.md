@@ -12,6 +12,9 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 
 ## Session log
 
+### 2026-12-18 · Claude Code · Hide excluded jobs (owner request)
+Display-only change: `isExcluded()` and `visibleJobs()` in `jobs.ts`, with the **Show excluded jobs** toggle in `main.tsx`. The preference is in browser storage (`nova.showExcluded`), so it is not part of Nova backups. Home's shortlist never shows excluded jobs. No backend change. 16 Vitest, the build and 11 Edge tests passed.
+
 ### 2026-12-18 · Claude Code · Software engineering focus (owner request)
 The owner approved the cover-letter formatting for now and asked Nova to target software engineering roles that match the Swift Transportation consulting work, with data roles second.
 

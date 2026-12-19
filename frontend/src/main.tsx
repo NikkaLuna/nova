@@ -13,7 +13,7 @@ import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
 import { ApplicationsPage, AskNova, FollowUps, InterviewsPage, TrackApplication, upcomingInterviews, type TrackingOverview } from "./tracking";
 import {
-  api, centralDate, filters, freshnessLabel, greeting, salary, selectJobs, shortlistEligible, status,
+  api, centralDate, filters, freshnessLabel, greeting, loadShowExcluded, salary, saveShowExcluded, selectJobs, shortlistEligible, status, visibleJobs,
   type Dashboard, type Filter, type Job, type JobInput, type Preferences, type Sort,
 } from "./jobs";
 import "./styles.css";
@@ -102,10 +102,10 @@ function Home({ data, add, open, showRecommended, discovery, runNow, busy, track
   tracking?: TrackingOverview; trackingChanged: () => Promise<void>;
 }) {
   const hasPersonalEvaluation = data.jobs.some(job => !job.synthetic && job.evaluation);
-  const rankedJobs = data.jobs.filter(job => job.synthetic !== hasPersonalEvaluation && shortlistEligible(job));
+  const rankedJobs = visibleJobs(data.jobs, false).filter(job => job.synthetic !== hasPersonalEvaluation && shortlistEligible(job));
   const shortlist = selectJobs(rankedJobs, "recommended", "", "match");
   const reviewing = selectJobs(rankedJobs, "worth_reviewing", "", "match");
-  const savedCount = data.jobs.filter(job => job.state === "saved").length;
+  const savedCount = visibleJobs(data.jobs, loadShowExcluded()).filter(job => job.state === "saved").length;
   return <>
     <header className="hero">
       <h1>{greeting()}, {data.settings.first_name}</h1>
@@ -149,7 +149,11 @@ function Listings({ jobs, saved, filter, setFilter, add, open }: {
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("match");
-  const results = selectJobs(jobs, saved ? "all" : filter, query, sort);
+  const [showExcluded, setShowExcluded] = useState(loadShowExcluded);
+  const active = saved ? "all" : filter;
+  const matches = selectJobs(jobs, active, query, sort);
+  const results = visibleJobs(matches, showExcluded, active);
+  const hidden = matches.length - results.length;
   return <>
     <header className="hero page-hero"><h1>{saved ? "Saved" : "Opportunities"}</h1>
       <p className="hero-meta">{saved ? "Jobs you’ve saved for review" : "Offline demo · Sample and manually added jobs"}</p>
@@ -165,12 +169,16 @@ function Listings({ jobs, saved, filter, setFilter, add, open }: {
         <option value="match">Match score</option><option value="recent">First seen</option>
         <option value="salary">Annual pay</option><option value="title">Job title</option>
       </select></label>
+      <label className="checkbox"><input type="checkbox" checked={showExcluded} onChange={event => {
+        setShowExcluded(event.target.checked);
+        saveShowExcluded(event.target.checked);
+      }} /> Show excluded jobs</label>
     </div>
-    <p className="result-count" role="status">{results.length} {results.length === 1 ? "job" : "jobs"}</p>
+    <p className="result-count" role="status">{results.length} {results.length === 1 ? "job" : "jobs"}{hidden > 0 && ` · ${hidden} excluded hidden`}</p>
     <div className="job-stack">
       {results.map(job => <JobCard key={job.id} job={job} open={() => open(job)} showStatus />)}
       {!results.length && <div className="card empty">
-        {query || (!saved && filter !== "all")
+        {hidden > 0 ? <p>Only excluded jobs match. Turn on Show excluded jobs to see them.</p> : query || (!saved && filter !== "all")
           ? <><p>No jobs match these filters.</p><button className="outline" onClick={() => { setQuery(""); setFilter("all"); }}>Clear filters</button></>
           : <><p>{saved ? "Your saved jobs will appear here." : "No jobs have been added."}</p>
             {saved ? <a href="#opportunities">Browse Opportunities</a> : <button className="outline" onClick={add}>Add job</button>}</>}
