@@ -72,6 +72,22 @@ def test_analytics_counts_match_raw_records(tmp_path):
         assert client.get("/api/analytics").json()["time_saved"]["minutes"] == 60
 
 
+def test_analytics_uses_central_days_for_evening_records(tmp_path):
+    path = tmp_path / "nova.sqlite3"
+    with TestClient(create_app(path)) as client:
+        job_id = add(client)
+        with closing(sqlite3.connect(path)) as db, db:
+            # 7:30 PM Central on December 10 is already December 11 in UTC.
+            db.execute("UPDATE jobs SET first_seen = '2026-12-11T01:30:00+00:00' WHERE id = ?", (job_id,))
+            db.execute("""INSERT INTO provider_credits (provider, recorded_at, central_month, requested, returned,
+                charged) VALUES ('TheirStack', '2026-12-11T01:30:00+00:00', '2026-12', 5, 5, 5)""")
+
+        def on(day):
+            report = client.get("/api/analytics", params={"start": day, "end": day}).json()
+            return report["postings"]["seen"], report["costs"]["theirstack_credits"]
+        assert on("2026-12-10") == (1, 5) and on("2026-12-11") == (0, 0)
+
+
 def git_repo(path, files):
     path.mkdir()
     for name, data in files.items():

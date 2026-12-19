@@ -15,7 +15,7 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 ### 2026-12-18 · Claude Code · Cover-letter formatting (targeted fix)
 The owner approved the letter content and asked for formatting only. `LETTER_LAYOUTS` steps now include the font size, letters set their own margins, and the target is 85–90% of one page. The GitLab letter was regenerated in a scratch copy (since deleted): identical text, 87% full. The owner regenerates existing letters in Nova.
 
-**Open bug (backend/analytics.py):** `first_seen`, `approved_at`, `created_at` and `recorded_at` are UTC but are compared with Central dates by their first 10 characters. Convert them to Central dates first. Left unfixed because the request excluded unrelated changes; it needs the owner's go-ahead.
+**Analytics date bug, found here and fixed in a separate commit with the owner's approval:** `analytics.py` compared UTC timestamps with Central dates. `central_day()` now converts them, with a fixed-time regression test.
 
 ### 2026-12-18 · Claude Code · Cover-letter attribution, length and layout (targeted fix)
 **Cause:** the profile already stored Swift Transportation and Quantix as client engagements, but the local drafter wrote "At {client}, I…", and the OpenAI request labelled every organization `employer_or_client`. Two tests expected that wording.

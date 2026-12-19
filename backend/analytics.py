@@ -8,11 +8,12 @@ Rules (PROJECT_SPECIFICATION.md "Reporting"):
 - OpenAI spending and TheirStack credits are reported separately.
 """
 import re
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from statistics import median
 
 from pydantic import BaseModel, Field
 
+from .budget import CENTRAL
 from .tracking import PRE_SUBMISSION, Tracking, today
 
 
@@ -55,6 +56,12 @@ def family_of(title: str, roles: list[str]) -> str:
             return role
     best = max(roles, key=lambda role: len(words(role) & title_words), default="")
     return best if best and len(words(best) & title_words) >= 2 else "Other"
+
+
+def central_day(stamp: str) -> str:
+    """The Central calendar day of a stored UTC timestamp, so evening records count on the owner's day."""
+    moment = datetime.fromisoformat(stamp)
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).astimezone(CENTRAL).date().isoformat()
 
 
 def rate(numerator: int, denominator: int, pending: int = 0) -> dict:
@@ -100,8 +107,8 @@ class Analytics:
             usage = db.execute("""SELECT COALESCE(SUM(COALESCE(actual_cents, reserved_cents)), 0) AS cents,
                 SUM(actual_cents IS NULL) AS open, COUNT(*) AS attempts FROM usage
                 WHERE central_day BETWEEN ? AND ?""", (lo, hi)).fetchone()
-            credits = db.execute("""SELECT COALESCE(SUM(charged), 0) AS charged, COUNT(*) AS requests
-                FROM provider_credits WHERE substr(recorded_at, 1, 10) BETWEEN ? AND ?""", (lo, hi)).fetchone()
+            charges = [row["charged"] for row in db.execute("SELECT recorded_at, charged FROM provider_credits")
+                       if lo <= central_day(row["recorded_at"]) <= hi]
 
         def attributes(job) -> dict:
             summary = summaries.get(job.id)
@@ -129,7 +136,7 @@ class Analytics:
             if not stages & (HUMAN_RESPONSE | CLOSED):
                 pending += 1
             # A scheduled interview is known from the day it was recorded, so use the earlier of the two dates.
-            answers = [min(event["occurred_on"], event["recorded_at"][:10]) for event in live
+            answers = [min(event["occurred_on"], central_day(event["recorded_at"])) for event in live
                        if event["stage"] in HUMAN_RESPONSE]
             if answers:
                 responded += 1
@@ -147,7 +154,7 @@ class Analytics:
             statuses[app["label"]] = statuses.get(app["label"], 0) + 1
 
         # Postings first seen within the dates.
-        seen = [job for job in jobs if job.id in selected and lo <= job.first_seen[:10] <= hi]
+        seen = [job for job in jobs if job.id in selected and lo <= central_day(job.first_seen) <= hi]
         bins = {label: 0 for *_, label in SALARY_BINS}
         unknown_pay = 0
         for job in seen:
@@ -164,10 +171,10 @@ class Analytics:
         counted = {
             "screen_job": len(seen),
             "resume": sum(1 for row in documents if row["kind"] == "resume" and row["job_id"] in selected
-                          and row["exported"] and lo <= row["exported"][:10] <= hi),
+                          and row["exported"] and lo <= central_day(row["exported"]) <= hi),
             "cover_letter": sum(1 for row in documents if row["kind"] == "cover_letter" and row["job_id"] in selected
-                                and row["exported"] and lo <= row["exported"][:10] <= hi),
-            "interview_prep": sum(1 for row in preps if row["job_id"] in selected and lo <= row["created_at"][:10] <= hi),
+                                and row["exported"] and lo <= central_day(row["exported"]) <= hi),
+            "interview_prep": sum(1 for row in preps if row["job_id"] in selected and lo <= central_day(row["created_at"]) <= hi),
         }
         minutes = sum(counted[key] * getattr(baselines, key) for key in counted)
 
@@ -190,5 +197,5 @@ class Analytics:
             "time_saved": {"counts": counted, "baselines": baselines.model_dump(), "minutes": minutes},
             "costs": {"openai_cents": usage["cents"], "openai_attempts": usage["attempts"],
                       "openai_unreconciled": usage["open"] or 0,
-                      "theirstack_credits": credits["charged"], "theirstack_requests": credits["requests"]},
+                      "theirstack_credits": sum(charges), "theirstack_requests": len(charges)},
         }
