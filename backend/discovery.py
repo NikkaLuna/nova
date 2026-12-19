@@ -10,7 +10,7 @@ import os
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Literal
 from uuid import uuid4
@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from . import freshness
 from .budget import CENTRAL, periods
+from .discovery_schedule import DiscoverySchedule
 from .discovery_web import MAX_CENTS, WebSearch
 from .evaluation import Matching
 from .job_urls import Board, board_for
@@ -68,7 +69,9 @@ class DiscoverySettings(RolePreferences):
     theirstack_schedule: Literal["twice_daily", "daily", "manual"] = "daily"
     monthly_credit_cap: int = Field(default=350, ge=0, le=1_000_000)
     credits_per_run: int = Field(default=10, ge=1, le=500)
-    free_check_hours: Literal[0, 1, 2, 4] = 2
+    free_check_hours: Literal[0, 1, 2, 4] = 0
+    automatic: DiscoverySchedule = Field(default_factory=DiscoverySchedule)
+    expire_unsaved_days: Literal[0, 1, 3, 7, 14, 30] = 3
     auto_boards: bool = True
     feeds: list[Feed] = Field(default_factory=list, max_length=50)
     paid_search: bool = False
@@ -84,6 +87,7 @@ class Finding:
     draft: JobInput | None = None
     notes: tuple[str, ...] = ()
     evidence: freshness.Evidence = field(default_factory=freshness.Evidence)
+    provider_job_id: int | None = None
 
 
 @contextmanager
@@ -102,20 +106,6 @@ def run_lock(store: Store):
             yield False
         else:
             yield True
-
-
-def latest_slot(now: datetime, mode: str) -> datetime:
-    """The most recent due run. Active runs at 8:30 and 16:30 Central; passive runs weekly on Monday at 8:30."""
-    local = now.astimezone(CENTRAL)
-    for offset in range(8):
-        day = local - timedelta(days=offset)
-        for hour in (16, 8):
-            if mode == "passive" and (hour != 8 or day.weekday() != 0):
-                continue
-            planned = day.replace(hour=hour, minute=30, second=0, microsecond=0)
-            if planned <= local:
-                return planned
-    raise AssertionError("A due slot always exists within eight days.")
 
 
 def iso(value: datetime | None) -> str | None:
@@ -140,12 +130,20 @@ class Discovery:
             row = db.execute("SELECT value FROM settings WHERE key = 'discovery'").fetchone()
         return DiscoverySettings.model_validate(upgraded(row[0])) if row else DiscoverySettings()
 
-    def configure(self, settings: DiscoverySettings):
+    def configure(self, settings: DiscoverySettings, *, now=None):
         if len({(f.provider, f.board.lower()) for f in settings.feeds}) != len(settings.feeds):
             raise ValueError("List each employer board once.")
         with self.store.connect(write=True) as db:
+            previous = db.execute("SELECT value FROM settings WHERE key = 'discovery'").fetchone()
+            prior = DiscoverySettings.model_validate(upgraded(previous[0])) if previous else DiscoverySettings()
+            if prior.automatic != settings.automatic:
+                db.execute("INSERT OR REPLACE INTO settings VALUES ('discovery_schedule_since', ?)",
+                           (iso(now or datetime.now(UTC)),))
             db.execute("INSERT OR REPLACE INTO settings VALUES ('discovery', ?)", (settings.model_dump_json(),))
         return settings
+
+    def cleanup(self, *, now=None):
+        return self.store.archive_unsaved_discoveries(self.settings().expire_unsaved_days, now=now)
 
     def confirm_preferences(self, changes: dict) -> DiscoverySettings:
         config = self.settings().model_copy(update={**changes, "preferences_confirmed_at": timestamp()})
@@ -188,7 +186,8 @@ class Discovery:
             boards = db.execute("SELECT COUNT(*) FROM discovery_boards WHERE origin = 'auto'").fetchone()[0]
         for item in review:
             item["notes"] = json.loads(item["notes"])
-        return {"settings": config, "last_run": self.run_info(run), "review": review,
+        next_run = next(config.automatic.slots(datetime.now(UTC), future=True), None)
+        return {"settings": config, "last_run": self.run_info(run), "review": review, "next_run_at": iso(next_run),
                 "theirstack_key": self.theirstack.available(), "auto_boards": boards, "credits": self.credits()}
 
     def sources(self, job_id):
@@ -206,8 +205,9 @@ class Discovery:
         now = now or datetime.now(UTC)
         grouped: dict[str, freshness.Evidence] = {}
         with self.store.connect() as db:
-            for row in db.execute("""SELECT job_id, published_earliest, published_latest, date_evidence
-                    FROM discovery_sources WHERE job_id IS NOT NULL ORDER BY run_id"""):
+            for row in db.execute("""SELECT s.job_id, s.published_earliest, s.published_latest, s.date_evidence
+                    FROM discovery_sources s JOIN jobs j ON j.id = s.job_id
+                    WHERE j.archived_at IS NULL ORDER BY s.run_id"""):
                 evidence = freshness.Evidence(parsed(row["published_earliest"]), parsed(row["published_latest"]),
                                               json.loads(row["date_evidence"]))
                 grouped[row["job_id"]] = grouped[row["job_id"]].merge(evidence) if row["job_id"] in grouped else evidence
@@ -370,6 +370,8 @@ class Discovery:
         url = url if isinstance(url, str) and url.startswith("https://") else final
         if not isinstance(url, str) or not url.startswith("https://"):
             return None
+        if self.archived_link(url) or (isinstance(final, str) and final != url and self.archived_link(final)):
+            return None
         evidence = freshness.theirstack(job)
         if job.get("has_blurred_data"):
             return Finding(url, "TheirStack", "review", notes=("TheirStack hid this job's company details on the "
@@ -412,6 +414,9 @@ class Discovery:
             seen = [job_id for (ids,) in db.execute("""SELECT job_ids FROM provider_credits
                 WHERE provider = 'TheirStack' AND recorded_at >= ?""", (iso(now - timedelta(days=SEEN_DAYS)),))
                     for job_id in json.loads(ids)]
+            archived = [row[0] for row in db.execute("""SELECT DISTINCT s.provider_job_id FROM discovery_sources s
+                JOIN jobs j ON j.id = s.job_id WHERE j.archived_at IS NOT NULL AND s.provider_job_id IS NOT NULL
+                ORDER BY s.provider_job_id DESC LIMIT 1000""")]
         if last and now - parsed(last["recorded_at"]) < THEIRSTACK_GAP:
             return []  # Checked within the hour. Nothing new is likely, so save the credits.
         allowance = min(config.credits_per_run, config.monthly_credit_cap - used)
@@ -432,8 +437,9 @@ class Discovery:
         jobs, complete = [], True
         for index, (secondary, limit) in enumerate(searches):
             try:
+                exclusions = list(dict.fromkeys([*archived, *sorted(set(seen), reverse=True)]))[:1000]
                 page = self.theirstack.search(search_body(config, limit=limit, discovered_after=watermark,
-                                                          exclude_ids=sorted(set(seen))[-1000:], secondary=secondary))
+                                                          exclude_ids=exclusions, secondary=secondary))
             except TheirStackError as error:
                 notices.append(str(error))
                 break
@@ -450,7 +456,22 @@ class Discovery:
                            (run_id, iso(now), month, limit, len(page.jobs), page.charged, page.remaining, next_mark,
                             json.dumps(ids)))
             jobs += page.jobs
-        return [finding for job in jobs if (finding := self.theirstack_finding(job))]
+        findings = []
+        for job in jobs:
+            if finding := self.theirstack_finding(job):
+                if type(job.get("id")) is int:
+                    finding.provider_job_id = job["id"]
+                findings.append(finding)
+        return findings
+
+    def archived_link(self, url: str) -> bool:
+        try:
+            https_parts(url)
+        except RetrievalError:
+            return False
+        with self.store.connect() as db:
+            job_id = self.store.duplicate_in(db, url)
+            return bool(job_id and self.store.get(db, job_id).archived_at)
 
     def record(self, run_id, finding, attempt=None, now=None):
         draft = finding.draft
@@ -461,11 +482,13 @@ class Discovery:
             job_id = self.store.duplicate_in(db, finding.url)
             if not job_id and employer:
                 job_id = self.store.duplicate_in(db, employer)
+            if job_id and self.store.get(db, job_id).archived_at:
+                return None, False
             # A posting known to be older than 48 hours never becomes a new job. Its source row is kept.
             added = bool(not job_id and draft and not stale)
             if added:
                 job_id = str(uuid4())
-                self.store.insert(db, job_id, draft)
+                self.store.insert(db, job_id, draft, discovered=True, first_seen=iso(now))
             notes = list(finding.notes)
             if stale:
                 notes.append("Published more than 48 hours ago, so Nova did not add it.")
@@ -488,11 +511,11 @@ class Discovery:
                         db.execute("UPDATE jobs SET snapshot = ?, screening = ? WHERE id = ?",
                                    (draft.model_dump_json(), rules.model_dump_json(), job_id))
             db.execute("""INSERT OR IGNORE INTO discovery_sources (run_id, url, provider, job_id, employer_url,
-                       availability, snapshot, notes, attempt_id, published_earliest, published_latest, date_evidence)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       availability, snapshot, notes, attempt_id, published_earliest, published_latest, date_evidence,
+                       provider_job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                        (run_id, finding.url, finding.provider, job_id, employer, finding.availability,
                         draft.model_dump_json() if draft else None, json.dumps(notes), attempt,
-                        iso(evidence.earliest), iso(evidence.latest), json.dumps(evidence.notes)))
+                        iso(evidence.earliest), iso(evidence.latest), json.dumps(evidence.notes), finding.provider_job_id))
             return self.store.get(db, job_id) if job_id and draft else None, added
 
     def run(self, *, scheduled=False, now=None):
@@ -501,6 +524,9 @@ class Discovery:
             if not acquired:
                 return {"status": "running", "notices": ["A discovery run is already in progress."]}
             config = self.settings()
+            schedule = config.automatic
+            if scheduled and schedule.frequency == "disabled":
+                return {"status": "disabled", "notices": ["Automatic discovery is off. Run now is available."]}
             boards = self.boards_due(config)
             if not (config.theirstack or boards or config.paid_search):
                 return {"status": "disabled", "notices": ["Turn on a discovery source in Settings first."]}
@@ -508,26 +534,30 @@ class Discovery:
             trigger = "manual"
             kind = "full"
             with self.store.connect(write=True) as db:
-                row = db.execute("SELECT value FROM settings WHERE key = 'mode'").fetchone()
-                # A missing preference falls back to the less frequent, lower-cost passive schedule.
-                mode = row[0] if row and row[0] in ("active", "passive") else "passive"
+                db.execute("""UPDATE discovery_runs SET status = 'interrupted', finished_at = ?,
+                       notices = '["The previous run stopped before it could finish."]' WHERE status = 'running'""",
+                           (timestamp(),))
                 if scheduled:
-                    due = latest_slot(now, mode)
+                    due = next(schedule.slots(now), None)
+                    since = db.execute("SELECT value FROM settings WHERE key = 'discovery_schedule_since'").fetchone()
+                    if not due or (since and due < parsed(since[0])):
+                        return {"status": "up_to_date"}
                     # Only the latest due slot may run after downtime, with no backlog replay.
-                    slot = due.isoformat()
-                    if db.execute("SELECT 1 FROM discovery_runs WHERE slot = ? AND status != 'running'", (slot,)).fetchone():
+                    slot = due.astimezone(CENTRAL).isoformat()
+                    if db.execute("SELECT 1 FROM discovery_runs WHERE slot = ?", (slot,)).fetchone():
                         last = db.execute("SELECT MAX(started_at) FROM discovery_runs WHERE status != 'running'").fetchone()[0]
                         hours = config.free_check_hours
-                        if not (mode == "active" and hours and boards
+                        if not (schedule.frequency in {"daily", "twice_daily"} and hours and boards
+                                and now.astimezone(CENTRAL).weekday() in schedule.weekdays
                                 and (not last or now - datetime.fromisoformat(last) >= timedelta(hours=hours))):
                             return {"status": "up_to_date"}
                         slot, trigger, kind = None, "hourly", "free"
                     else:
-                        trigger = (("weekly" if mode == "passive" else "morning" if due.hour == 8 else "afternoon")
+                        trigger = (("weekly" if schedule.frequency == "weekly" else
+                                    "morning" if due.astimezone(CENTRAL).hour < 12 else "afternoon")
                                    if now - due < timedelta(minutes=30) else "catch_up")
-                db.execute("""UPDATE discovery_runs SET slot = NULL, status = 'interrupted', finished_at = ?,
-                       notices = '["The previous run stopped before it could finish."]' WHERE status = 'running'""",
-                           (timestamp(),))
+                provider_checked_today = db.execute("""SELECT 1 FROM provider_credits WHERE provider = 'TheirStack'
+                    AND recorded_at >= ? LIMIT 1""", (iso(now.astimezone(CENTRAL).replace(hour=0, minute=0, second=0, microsecond=0)),)).fetchone()
                 run_id = db.execute("INSERT INTO discovery_runs (slot, trigger, started_at, status) VALUES (?, ?, ?, 'running')",
                                     (slot, trigger, now.astimezone(UTC).isoformat())).lastrowid
             added = checked = 0
@@ -538,8 +568,7 @@ class Discovery:
             try:
                 use_theirstack = config.theirstack and kind == "full" and (
                     trigger == "manual" or config.theirstack_schedule == "twice_daily"
-                    or (config.theirstack_schedule == "daily" and trigger in ("morning", "weekly", "catch_up")
-                        and (mode == "passive" or latest_slot(now, mode).hour == 8)))
+                    or (config.theirstack_schedule == "daily" and not provider_checked_today))
                 if use_theirstack:
                     findings.extend(self.theirstack_findings(run_id, config, now, notices))
                     boards = self.boards_due(config)  # Include boards learned from this run's results.
@@ -556,7 +585,8 @@ class Discovery:
                     offset = (run_id - 1) * 2 % len(config.roles)
                     roles = tuple((config.roles + config.roles)[offset:offset + 2])
                     day_floor = config.keep_for_writing_cents
-                    if mode == "active" and now.astimezone(CENTRAL).time() < time(16, 30):
+                    if (schedule.frequency == "twice_daily"
+                        and now.astimezone(CENTRAL).strftime("%H:%M") < schedule.times[-1]):
                         day_floor += config.keep_for_afternoon_cents
                     search = self.web.search(roles, day_floor=day_floor, month_floor=config.keep_for_writing_cents, now=now)
                     audit = search.usage
@@ -564,7 +594,7 @@ class Discovery:
                         db.execute("UPDATE discovery_runs SET search_usage = ? WHERE id = ?", (json.dumps(audit), run_id))
                     if search.notice:
                         notices.append(search.notice)
-                    findings.extend(self.web_finding(url) for url in search.urls[:SEARCH_LIMIT])
+                    findings.extend(self.web_finding(url) for url in search.urls[:SEARCH_LIMIT] if not self.archived_link(url))
                 if any(f.availability == "review" for f in findings):
                     notices.append("Some links could not be verified. See Settings → Discovery for manual review.")
                 jobs = {}

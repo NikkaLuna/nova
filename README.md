@@ -70,13 +70,17 @@ Nova looks for remote US jobs posted in the last 48 hours. It checks them with t
 
 Click **Run now** on Home to start. **Today's shortlist** shows only discovered jobs Nova can prove were posted in the last 48 hours. Others stay in Opportunities under **Posting date unverified**, because some sources only give a date without a time, or no date at all. Postings known to be older are skipped. Settings → Discovery shows coverage, freshness and credit use for the last 30 days. Links Nova couldn't verify are listed under **Links to check yourself**.
 
-**Run on a schedule (optional).** Nova doesn't need to be open. To let Windows run discovery at 8:30 AM and 4:30 PM, with the free checks in between (Mondays only in Passive mode), and a verified backup at 6:30 PM, start Nova once, then run:
+**Schedule and unsaved job cleanup.** In **Settings → Discovery**, choose Disabled, Once weekly, Once daily, or Twice daily, and set the Central-time days and times. The default is Saturday at 8:30 AM Central. Settings displays the next planned run. **Run now** works independently. Weekly discovery can miss jobs because the existing 48-hour posting window still applies.
+
+New unsaved discoveries leave the active list after 3 days by default. Cleanup runs at startup and every 15 minutes while Nova is open. Choose 1, 3, 7, 14, 30 days, or Never. Manual jobs, saved jobs, notes, documents, and application or interview records are protected. Nova keeps archived discovery history for analytics and duplicate prevention. Pre-upgrade jobs with uncertain intake history stay in the list.
+
+**Run automatic discovery with Windows (optional).** Nova doesn't need to be open. Start Nova once, then use the command below. If Nova's Windows tasks were already registered, run this once to update their wake-up interval. Adjust the actual schedule later from Settings. The verified backup still starts at 6:30 PM.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Register-NovaTasks.ps1 -Action Register
 ```
 
-Type `REGISTER` to confirm. The tasks run as you while you're signed in. If the computer was asleep, the missed run happens once when it wakes. `-Action Status` shows the tasks and the last log lines; `-Action Unregister` removes them.
+Type `REGISTER` to confirm. Windows checks for a due discovery slot every five minutes while you're signed in. A local check outside a due slot uses no provider credits. After downtime Nova can catch up on the latest eligible slot once. `-Action Status` shows the tasks and recent log lines. `-Action Unregister` removes them.
 
 The **Ask Nova** preview shows where chat fits. Chat and application tracking belong to later phases.
 

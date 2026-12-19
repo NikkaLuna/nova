@@ -20,6 +20,8 @@ export function listOf(text: string) {
 }
 
 export interface DiscoverySettings extends Record<RoleList, string[]> {
+  automatic: { frequency: "disabled" | "weekly" | "daily" | "twice_daily"; weekdays: number[]; times: string[] };
+  expire_unsaved_days: 0 | 1 | 3 | 7 | 14 | 30;
   preferences_confirmed_at: string | null;
   theirstack: boolean;
   theirstack_schedule: "twice_daily" | "daily" | "manual";
@@ -62,6 +64,63 @@ export interface DiscoveryOverview {
   theirstack_key?: boolean;
   auto_boards?: number;
   credits?: Credits;
+  next_run_at: string | null;
+}
+
+const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const frequencies = { disabled: "Disabled", weekly: "Once weekly", daily: "Once daily", twice_daily: "Twice daily" };
+const scheduleClock = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", weekday: "long", month: "short",
+  day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+const timeLabel = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit" })
+  .format(new Date(`2000-01-01T${value}:00Z`));
+
+export function scheduleLabel(overview?: DiscoveryOverview) {
+  const schedule = overview?.settings.automatic;
+  if (!schedule) return "Loading schedule…";
+  if (schedule.frequency === "disabled") return "Disabled";
+  const days = schedule.weekdays.length === 7 ? "every day" : schedule.weekdays.map(day => weekdays[day]).join(", ");
+  return `${frequencies[schedule.frequency]} · ${days} · ${schedule.times.map(timeLabel).join(" and ")} Central`;
+}
+
+function ScheduleSettings({ overview, busy, save }: { overview: DiscoveryOverview; busy: boolean;
+  save: (update: Pick<DiscoverySettings, "automatic" | "expire_unsaved_days">) => void }) {
+  const { automatic, expire_unsaved_days } = overview.settings;
+  const [frequency, setFrequency] = useState(automatic.frequency);
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const days = form.getAll("schedule_day").map(Number);
+    const times = frequency === "disabled" ? automatic.times : [String(form.get("first_time"))];
+    if (frequency === "twice_daily") times.push(String(form.get("second_time")));
+    save({ automatic: { frequency, weekdays: frequency === "disabled" ? automatic.weekdays : days, times },
+      expire_unsaved_days: Number(form.get("expire_unsaved_days")) as DiscoverySettings["expire_unsaved_days"] });
+  };
+  return <form onSubmit={submit}>
+    <fieldset>
+      <legend>Schedule and unsaved job cleanup</legend>
+      <p>{scheduleLabel(overview)}. {overview.next_run_at ? `Next scheduled discovery ${scheduleClock.format(new Date(overview.next_run_at))}.` : "Run now remains available."}</p>
+      <label>Automatic discovery<select value={frequency} onChange={event => setFrequency(event.target.value as typeof frequency)}>
+        {Object.entries(frequencies).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      {frequency === "weekly" && <label>Day<select name="schedule_day" defaultValue={automatic.weekdays[0] ?? 5}>
+        {weekdays.map((day, index) => <option key={day} value={index}>{day}</option>)}
+      </select></label>}
+      {(frequency === "daily" || frequency === "twice_daily") && <fieldset><legend>Discovery days</legend>
+        {weekdays.map((day, index) => <label className="checkbox" key={day}><input type="checkbox" name="schedule_day" value={index}
+          defaultChecked={automatic.frequency === "weekly" || automatic.weekdays.includes(index)} /> {day}</label>)}
+      </fieldset>}
+      {frequency !== "disabled" && <label>{frequency === "twice_daily" ? "First time (Central)" : "Time (Central)"}
+        <input type="time" name="first_time" required defaultValue={automatic.times[0] ?? "08:30"} /></label>}
+      {frequency === "twice_daily" && <label>Second time (Central)<input type="time" name="second_time" required
+        defaultValue={automatic.times[1] ?? "16:30"} /></label>}
+      <label>Automatically remove unsaved jobs after<select name="expire_unsaved_days" defaultValue={expire_unsaved_days}>
+        {[1, 3, 7, 14, 30, 0].map(days => <option key={days} value={days}>{days === 0 ? "Never" : `${days} ${days === 1 ? "day" : "days"}`}</option>)}
+      </select></label>
+      <p className="muted">Applies to jobs added by discovery. Manual jobs, saved jobs, notes, documents, and application history are protected.
+        Automatic discovery requires the optional Windows task.</p>
+      <button className="primary" disabled={busy}>Save schedule and cleanup</button>
+    </fieldset>
+  </form>;
 }
 
 export interface SourceReport {
@@ -207,6 +266,11 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
       removes duplicates, screens and scores them. It never applies, signs in or sends your profile.</p>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
+    <ScheduleSettings key={JSON.stringify([settings.automatic, settings.expire_unsaved_days])} overview={overview} busy={busy}
+      save={update => void act(async () => {
+        await api<DiscoverySettings>("/discovery/settings", "PUT", { ...settings, ...update });
+        return "Schedule and cleanup saved.";
+      })} />
 
     <h3>1 · Your search</h3>
     <p className="muted">Nova uses your screening rules: remote in the US, open to Texas, at least $110k, permanent or
@@ -230,8 +294,8 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
         <label className="checkbox"><input type="checkbox" name="theirstack" defaultChecked={settings.theirstack} />
           Use TheirStack</label>
         <label>When to check<select name="theirstack_schedule" defaultValue={settings.theirstack_schedule}>
-          <option value="daily">Once a day (8:30 AM) and Run now</option>
-          <option value="twice_daily">Twice a day and Run now</option>
+          <option value="daily">First scheduled run of each day and Run now</option>
+          <option value="twice_daily">Every scheduled run and Run now</option>
           <option value="manual">Only when I click Run now</option>
         </select></label>
         <label>Monthly credit limit<input type="number" name="monthly_credit_cap" min={0} max={1000000}
@@ -245,7 +309,7 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
         <legend>3 · Free checks</legend>
         <label className="checkbox"><input type="checkbox" name="auto_boards" defaultChecked={settings.auto_boards} />
           Follow employer job boards automatically ({overview.auto_boards ?? 0} found so far)</label>
-        <label>Check free sources between scheduled runs<select name="free_check_hours" defaultValue={settings.free_check_hours}>
+        <label>Extra free checks on daily schedules<select name="free_check_hours" defaultValue={settings.free_check_hours}>
           <option value={0}>No</option><option value={1}>Every hour</option><option value={2}>Every 2 hours</option>
           <option value={4}>Every 4 hours</option>
         </select></label>

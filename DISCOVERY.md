@@ -1,6 +1,11 @@
 # Job discovery • Phase 4
 Objective • Present a concise, verifiable shortlist without requiring email or daily manual searches. Never submit applications. Keep notices inside the dashboard.
 
+## Configurable discovery and cleanup
+
+- Settings supports disabled, weekly, daily and twice-daily automatic discovery. Saturday at 8:30 AM Central is the default. With the optional Windows task registered, its five-minute local check dispatches only a due Central slot. Saving a changed schedule does not replay earlier slots. The latest missed slot can catch up once. Manual **Run now** remains available. Extra free checks are optional on daily schedules.
+- Cleanup is independent. Nova archives verified discovery intake from the active list after 72 hours by default, using first-seen time. Manual intake, saved jobs, notes, application history and documents protect the job. Archive records retain analytics and duplicate suppression. Legacy jobs with ambiguous intake origin are kept. Cleanup runs locally at launch and every 15 minutes while Nova is running.
+
 ## Search plan
 1. The Windows runner operates independently of the dashboard. Active defaults are 8:30 AM and 4:30 PM America/Chicago. Preserve passive mode, manual Run Now and one missed-run catch-up. Enforce one active run and idempotent writes.
 2. Use the OpenAI SDK with the Responses API web_search tool and live access. Check current model support, action limits, pricing and source fields at implementation. Generate bounded public queries from ranked role families and location. Examples include “remote US applied AI engineer Python workflow automation” and “remote US backend engineer Python integrations Texas”. Rotate through the primary roles, checking recent postings first. Do not require a published salary in queries. Never transmit the candidate’s identity, résumé or private inventory to search.

@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 from backend import public_fetch
 from backend.backup import BackupInfo, create_backup, list_backups, retained, scheduled_backup
 from backend.budget import Budget, BudgetExceeded, CENTRAL
-from backend.discovery import Discovery, DiscoverySettings, Feed, latest_slot, run_lock
+from backend.discovery import Discovery, DiscoverySettings, Feed, run_lock
+from backend.discovery_schedule import DiscoverySchedule
 from backend.discovery_web import MAX_CENTS, PRICE_VERSION, WebSearch
 from backend.evaluation import Matching, MockAdapter
 from backend.inventory import FactSource, Inventory
@@ -289,12 +290,15 @@ def at(text):
     return datetime.fromisoformat(text).replace(tzinfo=CENTRAL).astimezone(UTC)
 
 
-def test_schedule_slots_catch_up_passive_and_lock(tmp_path):
-    assert latest_slot(at("2026-12-17T09:00"), "active").hour == 8
-    assert latest_slot(at("2026-12-17T07:00"), "active").day == 16
-    assert latest_slot(at("2026-12-17T17:00"), "passive").isoformat().startswith("2026-12-14T08:30")
+def test_schedule_slots_catch_up_and_lock(tmp_path):
     nova = setup(tmp_path, {FEED: {"jobs": [posting()]}})
+    initial = nova.discovery.settings()
+    assert next(initial.automatic.slots(at("2026-12-17T09:00"), future=True)) == at("2026-12-19T08:30")
+    nova.discovery.configure(initial.model_copy(update={"automatic": DiscoverySchedule(
+        frequency="twice_daily", weekdays=list(range(7)), times=["08:30", "16:30"])}), now=at("2026-12-17T07:00"))
+    config = nova.discovery.settings()
     run = nova.discovery.run
+    assert run(scheduled=True, now=at("2026-12-17T07:10"))["status"] == "up_to_date"
     assert run(scheduled=True, now=at("2026-12-17T08:31"))["trigger"] == "morning"
     assert run(scheduled=True, now=at("2026-12-17T09:30"))["status"] == "up_to_date"
     assert run(scheduled=True, now=at("2026-12-17T16:31"))["trigger"] == "afternoon"
@@ -302,14 +306,17 @@ def test_schedule_slots_catch_up_passive_and_lock(tmp_path):
     assert run(scheduled=True, now=at("2026-12-18T13:00"))["trigger"] == "catch_up"
     assert run(scheduled=True, now=at("2026-12-18T13:05"))["status"] == "up_to_date"
     assert run(now=at("2026-12-18T13:06"))["trigger"] == "manual"
-    with nova.store.connect(write=True) as db:
-        db.execute("DELETE FROM settings WHERE key = 'mode'")  # A missing mode falls back to passive.
-    assert run(scheduled=True, now=at("2026-12-18T17:00"))["trigger"] == "catch_up"
-    assert run(scheduled=True, now=at("2026-12-21T08:40"))["trigger"] == "weekly"
+    nova.discovery.configure(config.model_copy(update={"automatic": DiscoverySchedule()}), now=at("2026-12-18T14:00"))
+    assert run(scheduled=True, now=at("2026-12-18T17:00"))["status"] == "up_to_date"
+    assert run(scheduled=True, now=at("2026-12-19T08:40"))["trigger"] == "weekly"
+    assert run(scheduled=True, now=at("2026-12-19T08:45"))["status"] == "up_to_date"
+    nova.discovery.configure(config.model_copy(update={"automatic": DiscoverySchedule(frequency="disabled")}),
+                             now=at("2026-12-19T09:00"))
+    assert run(scheduled=True, now=at("2026-12-20T08:40"))["status"] == "disabled"
     with run_lock(nova.store) as acquired:
         assert acquired and run()["status"] == "running"
     with nova.store.connect() as db:
-        assert db.execute("SELECT COUNT(*) FROM discovery_runs").fetchone()[0] == 6
+        assert db.execute("SELECT COUNT(*) FROM discovery_runs").fetchone()[0] == 5
         assert db.execute("SELECT COUNT(*) FROM jobs WHERE synthetic = 0").fetchone()[0] == 1
 
 

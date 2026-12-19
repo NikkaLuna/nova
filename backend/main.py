@@ -1,8 +1,11 @@
+import asyncio
 import base64
 import hashlib
 import binascii
 import json
-from contextlib import asynccontextmanager
+import logging
+import sqlite3
+from contextlib import asynccontextmanager, suppress
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -37,6 +40,7 @@ from .word_pages import Renderer, WordRenderer
 
 
 DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+CLEANUP_INTERVAL = 15 * 60
 
 
 class Preferences(BaseModel):
@@ -119,11 +123,26 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     assistant = Assistant(store, matching, tracking)
     analytics = Analytics(store, matching, tracking, roles=lambda: families(discovery.settings()))
 
+    async def cleanup_periodically():
+        while True:
+            await asyncio.sleep(CLEANUP_INTERVAL)
+            try:
+                await asyncio.to_thread(discovery.cleanup)
+            except sqlite3.Error:
+                logging.getLogger(__name__).warning("Could not archive expired job opportunities. Will retry.")
+
     @asynccontextmanager
     async def lifespan(_app):
         store.initialize()
+        discovery.cleanup()
         matching.refresh()
-        yield
+        cleanup_task = asyncio.create_task(cleanup_periodically())
+        try:
+            yield
+        finally:
+            cleanup_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup_task
 
     app = FastAPI(title="Nova", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
@@ -151,7 +170,9 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     @app.put("/api/discovery/settings")
     def discovery_settings(settings: DiscoverySettings) -> DiscoverySettings:
         try:
-            return discovery.configure(settings)
+            saved = discovery.configure(settings)
+            discovery.cleanup()
+            return saved
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
 
@@ -349,13 +370,13 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
                 raise HTTPException(409, "Sample postings cannot be edited.")
         try:
             https_parts(url)
-            if store.duplicate(url, omit=editing):
+            if (duplicate := store.duplicate(url, omit=editing)) and not duplicate.archived_at:
                 raise duplicate_error()
             draft, warnings, provider = postings.retrieve(url)
         except RetrievalError as error:
             status = 410 if error.status in {404, 410} else 422
             raise HTTPException(status, str(error)) from error
-        if draft.url and store.duplicate(str(draft.url), omit=editing):
+        if draft.url and (duplicate := store.duplicate(str(draft.url), omit=editing)) and not duplicate.archived_at:
             raise duplicate_error()
         try:
             draft, note = optional_ai.enrich(draft)

@@ -2,6 +2,11 @@
 
 Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claude Code via CLAUDE.md). Read this first, then ARCHITECTURE.md. Update it at the end of every work session. Put the newest session first and keep older entries brief.
 
+## 2026-12-19 · Configurable discovery and cleanup
+
+- The Windows runner reads a per-installation Central-time schedule. Saturday at 8:30 AM is the default. Settings shows the next planned slot and lets the owner change the frequency, days and times. Schema 7 adds discovery provenance and archive state, preserves the verified upgrade backup, and keeps analytics and deduplication records. Cleanup is local, runs at startup and every 15 minutes, and defaults to 72 hours. Protected and uncertain legacy records stay visible.
+- Focused schedule, duplicate dispatch, cleanup, analytics and backup upgrade tests passed against temporary databases. The owner's database, provider accounts and registered Windows tasks were untouched.
+
 ## Current state • December 18, 2026
 - Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Do not revisit résumé pagination or whitespace; the owner made it an optional low-priority enhancement.
 - **Phase 4 discovery** (branch `phase-4-discovery`, last commit `c8d7f96`) is pending the owner's functional review. **Phase 4B.1 is provisionally approved**: live TheirStack discovery works with the owner's key. **4B.2 stays open** for real-world measurement. **4B.3 is deferred** until the owner approves it.

@@ -7,7 +7,8 @@ import {
 import { AnalyticsPage } from "./analytics";
 import { Backups } from "./backups";
 import { Constellation, Moon, Orbit } from "./celestial";
-import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, type DiscoveryOverview, type DiscoveryRun } from "./discovery";
+import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, scheduleLabel,
+  type DiscoveryOverview, type DiscoveryRun, type DiscoverySettings } from "./discovery";
 import { DocumentsPage, ResumeSettings } from "./documents";
 import { PositioningSettings } from "./positioning";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
@@ -42,8 +43,8 @@ function documentRequest() {
     ? { jobId: decodeURIComponent(jobId), kind } as const : undefined;
 }
 
-function Sidebar({ page, preferences, setMode, busy, discovery }: {
-  page: Page; preferences?: Preferences; setMode: (mode: Preferences["mode"]) => void; busy: boolean;
+function Sidebar({ page, setMode, busy, discovery }: {
+  page: Page; setMode: (mode: Preferences["mode"]) => void; busy: boolean;
   discovery?: DiscoveryOverview;
 }) {
   return <aside className="sidebar">
@@ -56,8 +57,9 @@ function Sidebar({ page, preferences, setMode, busy, discovery }: {
     <div className="mode">
       <div className="mode-control" role="group" aria-label="Preferred discovery mode">
         {(["active", "passive"] as const).map(mode => {
-          const active = preferences?.mode === mode;
-          return <button key={mode} aria-pressed={active} disabled={!preferences || busy}
+          const active = discovery?.settings.automatic.frequency === (mode === "active" ? "twice_daily" : "weekly");
+          return <button key={mode} aria-pressed={active} disabled={!discovery || busy}
+            title={mode === "active" ? "Twice-daily preset" : "Saturday 8:30 AM Central preset"}
             onClick={() => setMode(mode)}>{active ? <CircleDot /> : <Circle />}
             {mode === "active" ? "Active" : "Passive"}</button>;
         })}
@@ -208,8 +210,7 @@ function Settings({ data, change, busy, discovery, discoveryChanged, refresh }: 
       <dl className="facts">
         <div><dt>Demo loaded</dt><dd>{centralDate(data.settings.seeded_at)}</dd></div>
         <div><dt>Discovery</dt><dd>{discoveryLabel(discovery)}</dd></div>
-        <div><dt>Preferred mode</dt><dd className="capitalize">{data.settings.mode}
-          {data.settings.mode === "active" ? " · 8:30 AM and 4:30 PM" : " · Mondays 8:30 AM"}</dd></div>
+        <div><dt>Automatic discovery</dt><dd>{scheduleLabel(discovery)}</dd></div>
         <div><dt>Last run</dt><dd>{runSummary(discovery?.last_run)}</dd></div>
       </dl>
     </section>
@@ -271,7 +272,8 @@ function App() {
       if (["documents", "applications", "interviews"].includes(currentPage())) { setSelection(undefined); setForm(undefined); }
     };
     addEventListener("hashchange", onHash);
-    return () => removeEventListener("hashchange", onHash);
+    const timer = window.setInterval(() => { void refresh().catch(() => undefined); }, 15 * 60 * 1000);
+    return () => { removeEventListener("hashchange", onHash); window.clearInterval(timer); };
   }, []);
 
   async function mutate(action: () => Promise<void>) {
@@ -307,6 +309,15 @@ function App() {
     await Promise.all([refresh(), refreshDiscovery()]);
     setNotice(runSummary(run));
   });
+  const schedulePreset = (mode: Preferences["mode"]) => mutate(async () => {
+    if (!discovery) return;
+    const automatic: DiscoverySettings["automatic"] = mode === "active"
+      ? { frequency: "twice_daily", weekdays: [0, 1, 2, 3, 4, 5, 6], times: ["08:30", "16:30"] }
+      : { frequency: "weekly", weekdays: [5], times: ["08:30"] };
+    await api<DiscoverySettings>("/discovery/settings", "PUT", { ...discovery.settings, automatic });
+    await refreshDiscovery();
+    setNotice("Discovery schedule saved.");
+  });
   const saveForm = (input: JobInput) => mutate(async () => {
     const editing = form === "edit" && selected;
     const job = await api<Job>(editing ? `/jobs/${selected.id}` : "/jobs", editing ? "PUT" : "POST", input);
@@ -319,8 +330,7 @@ function App() {
   });
 
   return <div className="app">
-    <Sidebar page={page} preferences={data?.settings} busy={busy} discovery={discovery}
-      setMode={mode => { if (data) void preferences({ first_name: data.settings.first_name, mode }); }} />
+    <Sidebar page={page} busy={busy} discovery={discovery} setMode={mode => void schedulePreset(mode)} />
     <main id="main">
       <Constellation />
       <div className="main-content">
@@ -337,7 +347,7 @@ function App() {
           jobs={page === "saved" ? data.jobs.filter(job => job.state === "saved") : data.jobs}
           saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open} />}
         {data && page === "settings" && <Settings data={data} change={next => void preferences(next)} busy={busy}
-          discovery={discovery} discoveryChanged={refreshDiscovery} refresh={refresh} />}
+          discovery={discovery} discoveryChanged={async () => { await Promise.all([refreshDiscovery(), refresh()]); }} refresh={refresh} />}
         {data && page === "experience" && <Experience changed={refresh} />}
         {data && page === "documents" && <DocumentsPage key={hash} jobs={data.jobs} request={documentRequest()} />}
       </div>

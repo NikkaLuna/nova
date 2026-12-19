@@ -5,8 +5,7 @@ param(
 )
 
 # Opt-in Windows scheduling for Nova. Nothing is registered unless you run -Action Register and confirm.
-#   Nova Discovery : 8:30 AM and 4:30 PM daily, plus hourly 7 AM-10 PM. Nova decides what is due: active mode runs
-#                    both main runs and the free checks set in Settings; passive mode runs Mondays at 8:30.
+#   Nova Discovery : checks locally every five minutes. Nova uses the Central-time schedule in Settings.
 #                    A missed main run catches up once when the PC is available. TheirStack credits follow Settings.
 #   Nova Backup    : 6:30 PM daily verified backup, keeping 7 daily, 4 weekly and 12 monthly scheduled copies.
 # Tasks run as you, only while you are signed in, with no stored password. The dashboard does not need to be open.
@@ -55,11 +54,11 @@ $Pythonw = Join-Path $PSScriptRoot '.venv\Scripts\pythonw.exe'
 if (-not (Test-Path -LiteralPath $Pythonw)) { throw 'Run Setup-Nova.ps1 first.' }
 if (-not (Test-Path -LiteralPath $DataFile)) { throw "No Nova database at $DataFile. Start Nova once first." }
 if ((Get-TimeZone).Id -ne 'Central Standard Time') {
-    Write-Warning 'This PC is not on Central time. Tasks start at local 8:30, 4:30 and 6:30; Nova still runs only the Central slot that is due.'
+    Write-Warning 'Discovery uses Central time. The backup trigger starts at 6:30 PM in this PC’s time zone.'
 }
 if (-not $Approve) {
-    Write-Host 'This registers two Windows scheduled tasks for your account: Nova Discovery (8:30 AM and 4:30 PM)'
-    Write-Host 'and Nova Backup (6:30 PM). Paid web search runs only if you turned it on in Settings > Discovery.'
+    Write-Host 'This registers Nova Discovery (using your schedule in Settings) and Nova Backup (6:30 PM).'
+    Write-Host 'Paid web search runs only if you turned it on in Settings > Discovery.'
     $Answer = Read-Host 'Type REGISTER to continue'
     if ($Answer -cne 'REGISTER') {
         Write-Host 'Cancelled. Nothing was registered.'
@@ -71,14 +70,14 @@ $DbArgument = if ($env:NOVA_DB_PATH) { " --db `"$env:NOVA_DB_PATH`"" } else { ''
 $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $Principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-# Hourly wake-ups from 7 AM to 10 PM for the free checks chosen in Settings. Nova skips any that are not due.
-$Hourly = New-ScheduledTaskTrigger -Daily -At '7:00AM'
-$Hourly.Repetition = (New-ScheduledTaskTrigger -Once -At '7:00AM' -RepetitionInterval (New-TimeSpan -Hours 1) `
-    -RepetitionDuration (New-TimeSpan -Hours 15)).Repetition
+# A local wake-up makes no provider request unless a Central-time slot is due.
+$ScheduleCheck = New-ScheduledTaskTrigger -Daily -At '12:00AM'
+$ScheduleCheck.Repetition = (New-ScheduledTaskTrigger -Once -At '12:00AM' -RepetitionInterval (New-TimeSpan -Minutes 5) `
+    -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
 $Tasks = @{
     'Nova Discovery' = @{
         Arguments = "-m backend.runner$DbArgument discover --scheduled"
-        Triggers = @((New-ScheduledTaskTrigger -Daily -At '8:30AM'), (New-ScheduledTaskTrigger -Daily -At '4:30PM'), $Hourly)
+        Triggers = @($ScheduleCheck)
     }
     'Nova Backup' = @{
         Arguments = "-m backend.runner$DbArgument backup"

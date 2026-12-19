@@ -90,7 +90,7 @@ class Analytics:
         if start > end:
             raise ValueError("The start date must be on or before the end date.")
         lo, hi = start.isoformat(), end.isoformat()
-        jobs, _ = self.store.dashboard()
+        jobs, _ = self.store.dashboard(include_archived=True)
         jobs = [job for job in jobs if not job.synthetic]
         summaries = self.matching.summaries(jobs)
         roles = list(self.roles())

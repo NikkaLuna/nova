@@ -188,6 +188,6 @@ def test_v5_database_upgrades_after_verified_backup(tmp_path):
     assert copy.reason == "pre-migration-v5" and set(copy.record_counts) == set(TABLES[5])
     verify_backup(path, copy.name)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (CURRENT_VERSION,) == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (CURRENT_VERSION,)
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert set(TABLES[6]) <= tables and install_phase_five

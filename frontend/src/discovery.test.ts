@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { creditLine, discoveryLabel, runSummary, type DiscoveryOverview } from "./discovery";
+import { creditLine, discoveryLabel, runSummary, scheduleLabel, type DiscoveryOverview, type DiscoverySettings } from "./discovery";
 
-const settings = {
+const settings: DiscoverySettings = {
   roles: ["AI Engineer"], secondary_roles: [], search_terms: [], avoid_titles: [], priority_work: [], lower_work: [], preferences_confirmed_at: null, theirstack: false, theirstack_schedule: "daily" as const,
   monthly_credit_cap: 350, credits_per_run: 10, free_check_hours: 2 as const, auto_boards: true,
   feeds: [], paid_search: false, keep_for_writing_cents: 20, keep_for_afternoon_cents: 22,
+  automatic: { frequency: "weekly", weekdays: [5], times: ["08:30"] }, expire_unsaved_days: 3,
 };
 
 describe("discovery summaries", () => {
@@ -21,9 +22,10 @@ describe("discovery summaries", () => {
   it("labels configured sources", () => {
     const overview = (feeds: number, paid: boolean): DiscoveryOverview => ({
       settings: { ...settings, paid_search: paid, feeds: Array.from({ length: feeds }, () => ({ provider: "Greenhouse", board: "x" })) },
-      last_run: null, review: [], search_max_cents: 22,
+      last_run: null, review: [], search_max_cents: 22, next_run_at: null,
     });
     expect(discoveryLabel(overview(0, false))).toBe("Discovery not set up");
+    expect(scheduleLabel(overview(0, false))).toBe("Once weekly · Saturday · 8:30 AM Central");
     expect(discoveryLabel(overview(2, true))).toBe("Discovery · 2 boards + web search");
     expect(discoveryLabel({ ...overview(0, false), settings: { ...settings, theirstack: true }, auto_boards: 3 }))
       .toBe("Discovery · TheirStack + 3 boards");

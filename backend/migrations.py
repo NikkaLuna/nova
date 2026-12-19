@@ -1,5 +1,17 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 6
+CURRENT_VERSION = 7
+
+
+def install_discovery_lifecycle(db):
+    # Old source links do not prove how a job first entered Nova. Leave those jobs protected.
+    db.execute("ALTER TABLE jobs ADD COLUMN discovered INTEGER NOT NULL DEFAULT 0")
+    db.execute("ALTER TABLE jobs ADD COLUMN archived_at TEXT")
+    db.execute("ALTER TABLE discovery_sources ADD COLUMN provider_job_id INTEGER")
+    db.execute("CREATE INDEX jobs_discovery_cleanup ON jobs(discovered, archived_at, first_seen)")
+    for table in ("applications", "documents"):
+        db.execute(f"""CREATE TRIGGER protect_archived_job_{table} AFTER INSERT ON {table}
+            BEGIN UPDATE jobs SET archived_at = NULL WHERE id = NEW.job_id AND archived_at IS NOT NULL; END""")
+    db.execute("PRAGMA user_version = 7")
 
 
 def install_phase_two(db):

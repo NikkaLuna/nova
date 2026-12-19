@@ -52,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
             store = Store(db_path)
             store.initialize()
             result = Discovery(store).run(scheduled=args.scheduled)
+            if args.scheduled and result["status"] in {"up_to_date", "disabled"}:
+                return 0
             message = (f"discover: {result['status']} checked {result.get('checked', 0)} added {result.get('added', 0)}"
                        + "".join(f" | {notice}" for notice in result.get("notices") or []))
     except (BackupError, OSError, RuntimeError, sqlite3.Error) as error:

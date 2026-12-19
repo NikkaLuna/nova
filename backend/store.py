@@ -1,7 +1,7 @@
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from .fixtures import sample_jobs
 from .job_urls import url_identity
 from .backup import create_backup
-from .migrations import (CURRENT_VERSION, install_phase_five, install_phase_four, install_phase_four_b,
+from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_phase_five, install_phase_four, install_phase_four_b,
                          install_phase_three,
                          install_phase_two)
 from .screening import JobInput, Screening, screen
@@ -43,6 +43,7 @@ class Job(JobInput):
     rationale: str | None
     warning: str | None
     history: list[Decision]
+    archived_at: str | None = None
 
 
 class Store:
@@ -88,6 +89,10 @@ class Store:
                 install_phase_four_b(db)
             if version < 6:
                 install_phase_five(db)
+            if version < 7:
+                install_discovery_lifecycle(db)
+                if version:
+                    db.execute("INSERT OR IGNORE INTO settings VALUES ('discovery_schedule_since', ?)", (timestamp(),))
 
     def initialize_phase_one(self, db):
         db.execute("""CREATE TABLE jobs (
@@ -110,12 +115,14 @@ class Store:
         db.execute("PRAGMA user_version = 1")
 
     def insert(self, db, job_id, job, *, synthetic=False, score=None, rationale=None,
-               warning=None, state="new"):
+               warning=None, state="new", discovered=False, first_seen=None):
         db.execute("""INSERT INTO jobs
             (id, snapshot, screening, synthetic, first_seen, state, score, rationale, warning)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                    (job_id, job.model_dump_json(), screen(job).model_dump_json(),
-                    synthetic, timestamp(), state, score, rationale, warning))
+                    synthetic, first_seen or timestamp(), state, score, rationale, warning))
+        if discovered:
+            db.execute("UPDATE jobs SET discovered = 1 WHERE id = ?", (job_id,))
 
     def decode(self, row, history) -> Job:
         fields = dict(row)
@@ -131,20 +138,41 @@ class Store:
             WHERE job_id = ? ORDER BY id""", (job_id,))
         return self.decode(row, [Decision(**dict(event)) for event in history])
 
-    def dashboard(self):
+    def dashboard(self, *, include_archived=False):
         with self.connect() as db:
             history = {}
             for event in db.execute("SELECT * FROM decisions ORDER BY id"):
                 history.setdefault(event["job_id"], []).append(Decision(**dict(event)))
             jobs = [self.decode(row, history.get(row["id"], []))
-                    for row in db.execute("SELECT * FROM jobs ORDER BY first_seen DESC, id")]
+                    for row in db.execute("""SELECT * FROM jobs WHERE ? OR archived_at IS NULL
+                                            ORDER BY first_seen DESC, id""", (include_archived,))]
             settings = dict(db.execute("SELECT key, value FROM settings").fetchall())
             return jobs, settings
 
+    def archive_unsaved_discoveries(self, days: int, now=None) -> int:
+        if not days:
+            return 0
+        now = (now or datetime.now(UTC)).astimezone(UTC)
+        with self.connect(write=True) as db:
+            return db.execute("""UPDATE jobs AS j SET archived_at = ?
+                WHERE j.discovered = 1 AND j.synthetic = 0 AND j.archived_at IS NULL AND j.state != 'saved'
+                  AND j.first_seen <= ?
+                  AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.job_id = j.id
+                                  AND (d.action IN ('save', 'updated') OR trim(d.note) != ''))
+                  AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.job_id = j.id)
+                  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)""",
+                (now.isoformat(timespec="seconds"), (now - timedelta(days=days)).isoformat(timespec="seconds"))).rowcount
+
     def add(self, job: JobInput) -> Job:
         with self.connect(write=True) as db:
-            if job.url and self.duplicate_in(db, str(job.url)):
-                raise ValueError("This posting is already in Opportunities.")
+            if job.url and (existing := self.duplicate_in(db, str(job.url))):
+                if not self.get(db, existing).archived_at:
+                    raise ValueError("This posting is already in Opportunities.")
+                db.execute("""UPDATE jobs SET snapshot = ?, screening = ?, archived_at = NULL,
+                              discovered = 0, state = 'new', restored = 0 WHERE id = ?""",
+                           (job.model_dump_json(), screen(job).model_dump_json(), existing))
+                self.record(db, existing, "updated", "Added manually from expired discovery.")
+                return self.get(db, existing)
             job_id = str(uuid4())
             self.insert(db, job_id, job)
             return self.get(db, job_id)
@@ -199,7 +227,7 @@ class Store:
                 state, restored = ("saved" if action == "save" else "dismissed"), job.restored
                 if state == job.state:
                     return job
-            db.execute("UPDATE jobs SET state = ?, restored = ? WHERE id = ?", (state, restored, job_id))
+            db.execute("UPDATE jobs SET state = ?, restored = ?, archived_at = NULL WHERE id = ?", (state, restored, job_id))
             self.record(db, job_id, action, note)
             return self.get(db, job_id)
 

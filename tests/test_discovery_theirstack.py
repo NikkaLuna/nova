@@ -167,9 +167,14 @@ def test_credit_limits_and_missing_key_stop_before_any_search(tmp_path, monkeypa
 
 
 def test_schedule_free_checks_and_daily_provider_slot(tmp_path):
+    from backend.discovery_schedule import DiscoverySchedule
+
     routes = {BOARD_API.format(555): posting(555), BOARD_FEED: {"jobs": [posting(556, first_published=None)]}}
     app = nova(tmp_path, [ts_job(1, final="https://job-boards.greenhouse.io/acme/jobs/555")], routes,
                theirstack_schedule="daily", free_check_hours=1)
+    config = app.discovery.settings()
+    app.discovery.configure(config.model_copy(update={"automatic": DiscoverySchedule(
+        frequency="twice_daily", weekdays=list(range(7)), times=["08:30", "16:30"])}), now=at("2026-12-17T07:00"))
     run = app.discovery.run
     assert run(scheduled=True, now=at("2026-12-17T08:31"))["trigger"] == "morning"
     assert len(app.fake.searches()) == 2 and BOARD_FEED in app.transport.calls  # The new board is polled too.
@@ -178,10 +183,9 @@ def test_schedule_free_checks_and_daily_provider_slot(tmp_path):
     assert run(scheduled=True, now=at("2026-12-17T10:00"))["status"] == "up_to_date"
     assert run(scheduled=True, now=at("2026-12-17T16:31"))["trigger"] == "afternoon"
     assert len(app.fake.searches()) == 2  # Daily schedule: no afternoon credits.
-    with app.store.connect(write=True) as db:
-        db.execute("UPDATE settings SET value = 'passive' WHERE key = 'mode'")
-    assert run(scheduled=True, now=at("2026-12-18T09:00"))["trigger"] == "catch_up"  # Monday's weekly slot.
-    assert run(scheduled=True, now=at("2026-12-18T11:00"))["status"] == "up_to_date"  # No hourly checks in passive.
+    app.discovery.configure(config, now=at("2026-12-18T07:00"))
+    assert run(scheduled=True, now=at("2026-12-19T09:15"))["trigger"] == "catch_up"
+    assert run(scheduled=True, now=at("2026-12-19T11:00"))["status"] == "up_to_date"  # No hourly checks weekly.
 
 
 def test_report_preferences_and_api(tmp_path):

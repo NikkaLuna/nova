@@ -136,3 +136,5 @@ Cover-letter formatting (Dec 18, evening; superseded by the entry above):
 ## Next prompt
 
 None scheduled. Nova is in stabilization: the owner validates it through normal use (RELEASE_NOTES.md checklist) and will ask for targeted fixes or enhancements. 4B.2 stays open. 4B.3, optional enhancements and paid plans stay deferred until the owner approves them.
+
+**Discovery schedule and cleanup.** The default is Saturday at 8:30 AM Central. Settings can disable automatic discovery or change its days, times and frequency. Unsaved discovery intake is archived after three days by default. Cleanup also runs on launch and every 15 minutes while Nova is open. The upgrade keeps jobs with unverified intake origin, including mixed legacy records. See README.md to update the optional Windows task.
