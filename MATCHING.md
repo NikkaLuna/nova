@@ -1,13 +1,11 @@
 # Nova • Balanced matching
-Current preferences apply to discovery, manual submissions and Ask Nova. Prioritize in this order among comparable fits.
+Current preferences apply to discovery, manual submissions and Ask Nova. The owner edits them in Settings → Discovery (backend/roles.py holds the defaults).
 
-1. Applied AI Engineer
-2. Python Backend Engineer
-3. AI Automation Engineer
-4. Enterprise Integration Engineer
-5. Data Engineer
-6. Data Platform Engineer
-7. Technical Lead
+- **Primary:** Software Engineer, Backend Software Engineer, Python Software Engineer, Backend Engineer, Applied AI Engineer, AI Software Engineer, LLM Application Engineer, Generative AI Engineer, AI Automation Engineer, AI Integration Engineer, Software Engineer AI Platform, and AI Engineer (added so shorter titles are found). Mid-level and senior.
+- **Secondary, when particularly strong:** Data Engineer, Data Platform Engineer and Cloud Engineer, especially with substantial Python, software engineering or AI integration.
+- **Ranked lower:** ETL-only, SQL-heavy, reporting, BI and analytics work.
+
+Role focus is the share of a posting's distinct work signals that are target work. It reads the title and the whole description, so a title alone never decides it. Too few signals leaves it unknown. Below 40%, a job stays out of both daily groups. The owner's own job title is never an input.
 
 Consider comparable titles, senior and management roles by their actual duties. Prefer established employers when evidence supports that classification. Unknown company maturity is neutral. Retain startups. Deprioritize finance. Government and contractor employers are welcome subject to the same employment-type and clearance rules.
 
@@ -25,12 +23,13 @@ These weights and thresholds are initial implementation choices. The user chose 
 
 | Dimension | Weight |
 |---|---:|
-| Technical alignment | 30 |
-| Responsibilities | 25 |
-| Technical ownership | 15 |
-| Experience and seniority | 10 |
-| Compensation | 10 |
-| Advancement | 10 |
+| Role focus | 30 |
+| Technical alignment | 21 |
+| Responsibilities | 18 |
+| Technical ownership | 10 |
+| Experience and seniority | 7 |
+| Compensation | 7 |
+| Advancement | 7 |
 
 For known criteria use 1 for direct support, 0.5 for partial or transferable, 0 for an evidenced mismatch. Average within each dimension. Calculate 100 times the weighted sum divided by the known weight. Calculate eligibility, scores, bands and shortlist placement in Python. The same validated evidence, rule and preference versions, and evaluation date must produce the same result. Show evidence, unknowns, and coverage alongside the result. Never infer an unavailable salary or employer characteristics. Treat partial posting data as provisional. Break ties with career priority and employer preferences, then use the stable job ID for repeatable ordering. Separately flag on-call, workload and travel risks without guessing from silence. Suggested bands are priority at 90+, strong at 80+, review at 70+, stretch at 60+, otherwise low. The mandatory-gap rule takes precedence.
 

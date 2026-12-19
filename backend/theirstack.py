@@ -4,13 +4,16 @@ Checked Dec 18, 2026: Bearer API key; POST /v1/jobs/search costs 1 credit per jo
 an empty result; GET /v1/billing/credit-balance is free. The free plan gives 350 credits a month, at most 25
 results per request and 10 requests a minute. Its Terms license free-plan data for "evaluating the
 Services", so ongoing use after the Phase 4B.2 evaluation needs a paid plan or TheirStack's confirmation.
-Nova never buys credits or changes the plan. Only role families, country and workplace type are sent.
+Nova never buys credits or changes the plan. Only role names, public skill terms, country and workplace type are sent.
 """
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+
+from .roles import RolePreferences, term_pattern
 
 API = "https://api.theirstack.com"
 KEY_VARIABLE = "THEIRSTACK_API_KEY"
@@ -97,16 +100,35 @@ class TheirStack:
         return SearchPage(jobs, len(jobs) if charged is None else charged, number("x-credits-remaining"))
 
 
-def search_body(roles: list[str], *, limit: int, discovered_after: str, exclude_ids: list[int]) -> dict:
-    """Only public search criteria. Never the owner's identity, résumé or inventory."""
+# A secondary role must also describe software or AI work in its text, not only data movement.
+SOFTWARE_WORK = (r"(?i)\b(LLMs?|LangChain|OpenAI|generative AI|AI agents?|software (engineering|development)|"
+                 r"backend|back-end|microservices|REST(ful)? APIs?)\b")
+
+
+def search_body(preferences: RolePreferences, *, limit: int, discovered_after: str, exclude_ids: list[int],
+                secondary: bool = False) -> dict:
+    """Only public search criteria. Never the owner's identity, résumé or inventory.
+
+    Different filters combine with AND, so each paid result has a target title, mentions a search term and
+    has no avoided word in its title.
+    """
+    roles = preferences.secondary_roles if secondary else preferences.roles
+    # Title filters match whole words in any order, so "Backend" needs its two-word spelling as well.
+    titles = [spelling for role in roles for spelling in dict.fromkeys((role, re.sub(r"(?i)\bbackend\b", "Back End", role)))]
     body = {
-        "job_title_or": [role.replace(",", " ") for role in roles],
+        "job_title_or": titles,
         "job_country_code_or": ["US"],
         "workplace_types_or": ["remote"],
         "posted_at_max_age_days": 2,
         "discovered_at_gte": discovered_after,
         "limit": limit,
     }
+    if preferences.search_terms:
+        body["job_description_contains_or"] = preferences.search_terms
+    if preferences.avoid_titles:
+        body["job_title_pattern_not"] = [rf"(?:^|\W){term_pattern(term)}(?:\W|$)" for term in preferences.avoid_titles]
+    if secondary:
+        body["job_description_pattern_and"] = [SOFTWARE_WORK]
     if exclude_ids:
         body["job_id_not"] = exclude_ids
     return body

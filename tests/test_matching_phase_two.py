@@ -118,7 +118,7 @@ def test_cache_reuse_and_invalidation(tmp_path):
     match = Matching(store)
     job = store.add(posting())
     result, reused = match.run(job.id)
-    assert not reused and result.coverage == 65
+    assert not reused and result.coverage == 76
     store.complete(job.id, posting(url="https://example.invalid/job"))
     assert match.run(job.id) == (result, True)
     store.complete(job.id, posting(description="Build Python APIs. Requires Python. On-call rotation."))

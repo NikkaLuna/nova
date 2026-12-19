@@ -4,8 +4,22 @@ import { api, centralDate } from "./jobs";
 
 export interface Feed { provider: "Greenhouse" | "Ashby" | "Lever"; board: string }
 
-export interface DiscoverySettings {
-  roles: string[];
+/** Role preferences, edited one per line. The first two lists are always shown; the rest are fine-tuning. */
+export const roleLists = [
+  ["roles", "Target roles", "Most TheirStack credits go to these."],
+  ["secondary_roles", "Secondary roles", "About one credit in five, and only for jobs that also describe software or AI work."],
+  ["search_terms", "Must mention one of", "TheirStack returns only jobs whose description has at least one of these."],
+  ["avoid_titles", "Skip titles containing", "Not searched for, so they cost no credits. Jobs you add yourself are kept."],
+  ["priority_work", "Work to rank higher", "Counted in the job description, whatever the title says."],
+  ["lower_work", "Work to rank lower", "Lowers the score when it makes up most of the job. Never hides a job."],
+] as const;
+export type RoleList = typeof roleLists[number][0];
+
+export function listOf(text: string) {
+  return text.split("\n").map(item => item.trim()).filter(Boolean);
+}
+
+export interface DiscoverySettings extends Record<RoleList, string[]> {
   preferences_confirmed_at: string | null;
   theirstack: boolean;
   theirstack_schedule: "twice_daily" | "daily" | "manual";
@@ -128,12 +142,14 @@ function CoverageReport() {
 
 export function DiscoverySettingsPanel({ overview, changed }: { overview?: DiscoveryOverview; changed: () => Promise<void> }) {
   const [feeds, setFeeds] = useState<Feed[]>([]);
-  const [roles, setRoles] = useState("");
+  const [lists, setLists] = useState<Partial<Record<RoleList, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   useEffect(() => {
-    if (overview) { setFeeds(overview.settings.feeds); setRoles(overview.settings.roles.join("\n")); }
+    if (!overview) return;
+    setFeeds(overview.settings.feeds);
+    setLists(Object.fromEntries(roleLists.map(([key]) => [key, overview.settings[key].join("\n")])));
   }, [overview]);
   if (!overview) return null;
   const settings = overview.settings;
@@ -154,9 +170,13 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
     }
   }
 
-  const roleList = () => roles.split("\n").map(role => role.trim()).filter(Boolean);
+  const preferences = () => Object.fromEntries(roleLists.map(([key]) => [key, listOf(lists[key] ?? "")]));
+  const listField = ([key, label, help]: typeof roleLists[number]) => <label key={key}>{label}
+    <textarea aria-label={label} rows={Math.min(12, Math.max(4, settings[key].length))} value={lists[key] ?? ""}
+      onChange={event => setLists({ ...lists, [key]: event.target.value })} />
+    <span className="muted">{help}</span></label>;
   const confirm = () => act(async () => {
-    await api<DiscoverySettings>("/discovery/preferences", "POST", { roles: roleList() });
+    await api<DiscoverySettings>("/discovery/preferences", "POST", preferences());
     return "Search preferences confirmed.";
   });
 
@@ -166,7 +186,7 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
     void act(async () => {
       await api<DiscoverySettings>("/discovery/settings", "PUT", {
         ...settings,
-        roles: roleList(),
+        ...preferences(),
         theirstack: form.get("theirstack") === "on",
         theirstack_schedule: form.get("theirstack_schedule"),
         monthly_credit_cap: Number(form.get("monthly_credit_cap")),
@@ -190,9 +210,12 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
 
     <h3>1 · Your search</h3>
     <p className="muted">Nova uses your screening rules: remote in the US, open to Texas, at least $110k, permanent or
-      contract-to-hire. Target roles (one per line):</p>
-    <textarea aria-label="Target roles" rows={Math.max(4, settings.roles.length)} value={roles}
-      onChange={event => setRoles(event.target.value)} />
+      contract-to-hire. Enter one role or term per line. Changes rescore your saved jobs right away.</p>
+    {roleLists.slice(0, 2).map(listField)}
+    <details className="advanced">
+      <summary>Fine-tune search and ranking</summary>
+      {roleLists.slice(2).map(listField)}
+    </details>
     <p><button className="outline" disabled={busy} onClick={() => void confirm()}>
       {settings.preferences_confirmed_at ? "Update search preferences" : "Confirm search preferences"}</button>
       {settings.preferences_confirmed_at && <span className="muted"> Confirmed {centralDate(settings.preferences_confirmed_at)}</span>}</p>

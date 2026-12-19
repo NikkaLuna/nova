@@ -1,5 +1,6 @@
 """Phase 4B.1: TheirStack primary source, strict 48-hour freshness, credits, automatic boards. Offline only."""
 import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -100,9 +101,16 @@ def test_theirstack_run_verifies_with_employer_learns_boards_and_skips_stale(tmp
     app = nova(tmp_path, [fresh, old, blurred], routes, credits_per_run=5)
     run = app.discovery.run()
     assert run["added"] == 1 and run["checked"] == 3
-    (body,) = app.fake.searches()
-    assert body["job_title_or"][0] == "Applied AI Engineer" and body["job_country_code_or"] == ["US"]
-    assert body["workplace_types_or"] == ["remote"] and body["posted_at_max_age_days"] == 2 and body["limit"] == 5
+    body, extra = app.fake.searches()
+    assert body["job_title_or"][0] == "Software Engineer" and "Data Engineer" not in body["job_title_or"]
+    assert "Back End Engineer" in body["job_title_or"] and "Python" in body["job_description_contains_or"]
+    assert "Data Engineer" in extra["job_title_or"] and extra["job_description_pattern_and"] and extra["limit"] == 1
+    assert extra["job_id_not"] == [1, 2, 3]  # Never pays twice for a job both searches would return.
+    avoided = [re.compile(pattern, re.I) for pattern in body["job_title_pattern_not"]]
+    assert any(p.search("Senior BI Engineer") for p in avoided) and any(p.search("Front-End Engineer") for p in avoided)
+    assert not any(p.search("Software Engineer, Mobility and JavaScript") for p in avoided)
+    assert body["job_country_code_or"] == ["US"]
+    assert body["workplace_types_or"] == ["remote"] and body["posted_at_max_age_days"] == 2 and body["limit"] == 4
     assert "job_id_not" not in body and "Built Python APIs" not in json.dumps(body)
     (job,) = [job for job in app.store.dashboard()[0] if not job.synthetic]
     assert job.company == "Test Health"  # The employer's own board copy, not the aggregator's.
@@ -114,7 +122,7 @@ def test_theirstack_run_verifies_with_employer_learns_boards_and_skips_stale(tmp
         stale = db.execute("SELECT job_id, notes FROM discovery_sources WHERE url LIKE '%/2'").fetchone()
         credits = db.execute("SELECT requested, returned, charged, remaining FROM provider_credits").fetchone()
     assert stale["job_id"] is None and "more than 48 hours" in stale["notes"]
-    assert tuple(credits) == (5, 3, 3, 347)
+    assert tuple(credits) == (4, 3, 3, 347)
     assert any("hid this job's company" in " ".join(item["notes"]) for item in app.discovery.overview()["review"])
     with TestClient(create_app(app.store.path)) as client:
         assert client.get("/api/dashboard").json()["freshness"][job.id]["status"] == "qualified"
@@ -164,12 +172,12 @@ def test_schedule_free_checks_and_daily_provider_slot(tmp_path):
                theirstack_schedule="daily", free_check_hours=1)
     run = app.discovery.run
     assert run(scheduled=True, now=at("2026-12-17T08:31"))["trigger"] == "morning"
-    assert len(app.fake.searches()) == 1 and BOARD_FEED in app.transport.calls  # The new board is polled too.
+    assert len(app.fake.searches()) == 2 and BOARD_FEED in app.transport.calls  # The new board is polled too.
     hourly = run(scheduled=True, now=at("2026-12-17T09:40"))
-    assert hourly["trigger"] == "hourly" and len(app.fake.searches()) == 1  # Free sources only.
+    assert hourly["trigger"] == "hourly" and len(app.fake.searches()) == 2  # Free sources only.
     assert run(scheduled=True, now=at("2026-12-17T10:00"))["status"] == "up_to_date"
     assert run(scheduled=True, now=at("2026-12-17T16:31"))["trigger"] == "afternoon"
-    assert len(app.fake.searches()) == 1  # Daily schedule: no afternoon credits.
+    assert len(app.fake.searches()) == 2  # Daily schedule: no afternoon credits.
     with app.store.connect(write=True) as db:
         db.execute("UPDATE settings SET value = 'passive' WHERE key = 'mode'")
     assert run(scheduled=True, now=at("2026-12-18T09:00"))["trigger"] == "catch_up"  # Monday's weekly slot.
@@ -186,7 +194,7 @@ def test_report_preferences_and_api(tmp_path):
     assert source["max_latency_hours_median"] is not None and report["credits"]["used_this_month"] == 2
     assert report["boards"] == {"auto": 1, "manual": 0} and report["limitations"]
     with TestClient(create_app(app.store.path)) as client:
-        assert client.post("/api/discovery/preferences", json={"roles": ["AI, ML"]}).status_code == 422
+        assert client.post("/api/discovery/preferences", json={"roles": ["A"]}).status_code == 422
         confirmed = client.post("/api/discovery/preferences", json={"roles": ["AI Engineer", "ai engineer", "Data Engineer"]})
         assert confirmed.json()["roles"] == ["AI Engineer", "Data Engineer"] and confirmed.json()["preferences_confirmed_at"]
         overview = client.get("/api/discovery").json()

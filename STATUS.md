@@ -88,6 +88,12 @@ Cover-letter fix (stabilization, Dec 18):
 - The UnitedHealth Group letter, regenerated in an isolated copy of a verified backup and measured in real Word: 309 words, one page, 78% full, clients named as consulting engagements.
 - Not run: the Edge suite (no frontend change) and a live OpenAI letter.
 
+Software engineering focus (Dec 18, night):
+- Search, scoring and recommendations target software, backend and AI engineering first. Data roles are secondary, and ETL, SQL, reporting and BI work ranks lower. Edit the lists in Settings → Discovery.
+- 160 pytest (4 new in tests/test_roles.py), 15 Vitest, the build and 11 Edge tests passed. No TheirStack or OpenAI call was made.
+- In an isolated copy of a verified backup, the five software and AI jobs score 75–100 and the six data and BI jobs 27–72.
+- Not tested: the new TheirStack filters against the live service.
+
 Final cover-letter typography (Dec 18, night):
 - `python -m pytest -q` passed 156 tests, run in three parallel groups. No frontend change, so the frontend and Edge tests were not rerun.
 - The Cognizant letter, regenerated in an isolated copy of a verified backup and checked in real Word: same text (302 words), 12 pt, 1.25 line spacing, 12 pt between paragraphs, one page. It ends about 1.8 inches above the page bottom, short of the 0.75–1 inch aim, because every spacing setting is already at its requested maximum.

@@ -142,7 +142,7 @@ export function selectJobs(jobs: Job[], filter: Filter, query: string, sort: Sor
     if (sort === "salary") return (b.salary_max ?? b.salary_min ?? -1) - (a.salary_max ?? a.salary_min ?? -1);
     const displayScore = (job: Job) => job.evaluation ? (job.evaluation.score ?? -1) : (job.score ?? -1);
     return displayScore(b) - displayScore(a) ||
-      (a.evaluation?.career_priority ?? 7) - (b.evaluation?.career_priority ?? 7) ||
+      (a.evaluation?.career_priority ?? 3) - (b.evaluation?.career_priority ?? 3) ||
       (b.evaluation?.employer_preference ?? 0) - (a.evaluation?.employer_preference ?? 0) ||
       a.id.localeCompare(b.id);
   });

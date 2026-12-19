@@ -61,7 +61,9 @@ TAILOR_INSTRUCTIONS = (
     "facts. Do not add technologies, credentials, metrics, employment length, ownership or scope the facts do not "
     "state. Preserve the seniority, leadership, ownership and accomplishments the facts state; never downplay or "
     "inflate them. Use the posting's terminology only when the facts support the same skill. Consulting clients are "
-    "not the candidate's employers: never write that the candidate worked at, for or joined a client."
+    "not the candidate's employers: never write that the candidate worked at, for or joined a client. For a "
+    "software, backend or AI posting, lead with facts about building software, backends, APIs, integrations and AI "
+    "applications. Never change an official job title."
 )
 POOL_EXTRA = 4          # Candidate facts offered beyond each group's bullet count.
 LETTER_FACTS = 12       # Highest-ranked inventory facts offered for a cover letter.

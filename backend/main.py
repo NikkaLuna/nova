@@ -28,6 +28,7 @@ from .openai_extraction import OptionalExtraction
 from .posting_extraction import PostingExtractor
 from .profile import Edit as ProfileEdit, NewItem, ProfileItem, Review as ProfileReview, json_suggestions, markdown_suggestions
 from .public_fetch import RetrievalError, https_parts
+from .roles import RolePreferences, families
 from .screening import JobInput
 from .store import Job, Store, default_db
 from .tracking import Details, EventCorrection, NewReminder, ReminderAction, StageChange, Tracking
@@ -54,10 +55,6 @@ class Dashboard(BaseModel):
     deferred_evaluations: dict[str, str]
     freshness: dict[str, dict] = Field(default_factory=dict)
     applications: dict[str, dict] = Field(default_factory=dict)
-
-
-class RolePreferences(BaseModel):
-    roles: list[str] = Field(min_length=1, max_length=12)
 
 
 class Action(BaseModel):
@@ -119,11 +116,12 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
     tracking = Tracking(store)
     assistant = Assistant(store, matching, tracking)
-    analytics = Analytics(store, matching, tracking, roles=lambda: discovery.settings().roles)
+    analytics = Analytics(store, matching, tracking, roles=lambda: families(discovery.settings()))
 
     @asynccontextmanager
     async def lifespan(_app):
         store.initialize()
+        matching.refresh()
         yield
 
     app = FastAPI(title="Nova", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -148,7 +146,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     @app.post("/api/discovery/preferences")
     def confirm_discovery_preferences(preferences: RolePreferences) -> DiscoverySettings:
         try:
-            return discovery.confirm_preferences(preferences.roles)
+            return discovery.confirm_preferences(preferences.model_dump(exclude_unset=True))
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
 

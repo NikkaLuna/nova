@@ -142,7 +142,7 @@ test("evaluate using unreviewed sample inventory and reuse the result", async ({
   }
   await dialog.getByRole("button", { name: "Evaluate match" }).click();
   await expect(dialog.getByText("Evaluation saved.")).toBeVisible();
-  await expect(dialog.getByText("65% evidence coverage", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("76% evidence coverage", { exact: false })).toBeVisible();
   await expect(dialog.getByText("This match uses unreviewed inventory evidence.")).toBeVisible();
   await dialog.getByText("Posting excerpts and inventory evidence").click();
   await expect(dialog.getByText("Built and maintained Python APIs", { exact: false }).first()).toBeVisible();
@@ -248,7 +248,7 @@ test("generate a finished résumé in one click after a one-time setup", async (
   await expect(page.getByRole("article", { name: "Cover letter preview" })).toContainText("Synthetic Health", { timeout: 30_000 });
   await expect(page.getByText("Ready", { exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: "Cover letter preview" })).toContainText(/Sincerely,\s*Taylor Sample$/);
-  await expect(page.getByRole("article", { name: "Cover letter preview" }).getByText(/^At Harbor Demo, I /)).toBeVisible();
+  await expect(page.getByRole("article", { name: "Cover letter preview" }).getByText(/^As a consultant supporting Harbor Demo, I /)).toBeVisible();
 
   // Both files for the same job download from the Documents list.
   await page.goto("/#documents");

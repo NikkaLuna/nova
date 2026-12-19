@@ -12,6 +12,22 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 
 ## Session log
 
+### 2026-12-18 · Claude Code · Software engineering focus (owner request)
+The owner approved the cover-letter formatting for now and asked Nova to target software engineering roles that match the Swift Transportation consulting work, with data roles second.
+
+**Changed**
+- `roles.py` (new): the editable preferences, title tiers, role focus and the upgrade of earlier settings.
+- `theirstack.py`, `discovery.py`: searches filter by title, required description terms and skipped titles. One credit in five goes to secondary roles. Employer boards follow the same lists.
+- `evidence.py`, `evaluation.py`: the `Role focus` dimension, new topics (LLM, OpenAI, structured extraction, error handling, microservices) with aliases, and a local rescore at startup.
+- `tailoring.py`, `openai_drafting.py`: letters for roles unrelated to the official title no longer open with that title. It is never reworded.
+- `discovery.tsx`: role lists and a "Fine-tune search and ranking" section.
+- Two browser tests had outdated expectations, one left over from the consulting-attribution fix.
+- Location, pay, freshness, credit and budget limits, the inventory and the schema are unchanged.
+
+**Open**
+- The new TheirStack filters follow its documentation but have not run live. Check the first run's results and notices.
+- The inventory has no dates or ownership-type entries, so jobs that require years or ownership still stay out of Recommended. That rule is older and was not changed.
+
 ### 2026-12-18 · Claude Code · Final cover-letter typography (targeted fix)
 The owner asked for 12 pt text, 1.2–1.25 line spacing, 10–12 pt between paragraphs and a closer signature, with no content or generation change.
 

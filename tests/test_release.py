@@ -59,9 +59,9 @@ def test_analytics_counts_match_raw_records(tmp_path):
         assert report["time_saved"]["counts"]["screen_job"] == 3 and report["time_saved"]["minutes"] == 30
         assert report["costs"] == {"openai_cents": 4, "openai_attempts": 1, "openai_unreconciled": 0,
                                    "theirstack_credits": 6, "theirstack_requests": 1}
-        assert "Python Backend Engineer" in report["options"]["family"] and report["options"]["source"] == ["Manual entry"]
+        assert "Backend Engineer" in report["options"]["family"] and report["options"]["source"] == ["Manual entry"]
 
-        family = client.get("/api/analytics", params={"family": "Python Backend Engineer"}).json()
+        family = client.get("/api/analytics", params={"family": "Backend Engineer"}).json()
         assert family["applications"]["submitted"] == 1 and family["applications"]["interview_rate"]["percent"] == 100
         old = client.get("/api/analytics", params={"start": str(today - timedelta(days=30)),
                                                    "end": str(today - timedelta(days=5))}).json()

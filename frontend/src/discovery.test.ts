@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { creditLine, discoveryLabel, runSummary, type DiscoveryOverview } from "./discovery";
 
 const settings = {
-  roles: ["AI Engineer"], preferences_confirmed_at: null, theirstack: false, theirstack_schedule: "daily" as const,
+  roles: ["AI Engineer"], secondary_roles: [], search_terms: [], avoid_titles: [], priority_work: [], lower_work: [], preferences_confirmed_at: null, theirstack: false, theirstack_schedule: "daily" as const,
   monthly_credit_cap: 350, credits_per_run: 10, free_check_hours: 2 as const, auto_boards: true,
   feeds: [], paid_search: false, keep_for_writing_cents: 20, keep_for_afternoon_cents: 22,
 };

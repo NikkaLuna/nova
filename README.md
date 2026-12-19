@@ -66,6 +66,8 @@ Nova looks for remote US jobs posted in the last 48 hours. It checks them with t
    Tick **Use TheirStack** and save. The free plan gives 350 jobs (credits) a month. By default Nova checks once a day at 8:30 AM, plus whenever you click Run now, and takes at most 10 jobs per check. You can change the schedule, the monthly limit and the jobs per check. Nova never buys credits. On a paid plan, raise the two limits; nothing else changes.
 3. That's all. Nova adds employer job boards it learns about by itself, and checks them for free every couple of hours. **Advanced** lets you add a board by hand. Optional OpenAI web search costs at most $0.22 per run from the separate $1 daily OpenAI budget.
 
+**Choose the roles Nova looks for** in Settings → Discovery. Target roles get most of the credits and secondary roles get about one in five. **Fine-tune search and ranking** holds the required terms, titles to skip, and the work to rank higher or lower. Changes rescore saved jobs right away.
+
 Click **Run now** on Home to start. **Today's shortlist** shows only discovered jobs Nova can prove were posted in the last 48 hours. Others stay in Opportunities under **Posting date unverified**, because some sources only give a date without a time, or no date at all. Postings known to be older are skipped. Settings → Discovery shows coverage, freshness and credit use for the last 30 days. Links Nova couldn't verify are listed under **Links to check yourself**.
 
 **Run on a schedule (optional).** Nova doesn't need to be open. To let Windows run discovery at 8:30 AM and 4:30 PM, with the free checks in between (Mondays only in Passive mode), and a verified backup at 6:30 PM, start Nova once, then run:

@@ -15,7 +15,7 @@ from statistics import median
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from . import freshness
 from .budget import CENTRAL, periods
@@ -24,14 +24,15 @@ from .evaluation import Matching
 from .job_urls import Board, board_for
 from .posting_extraction import PostingExtractor, board_data, expired, normalize_job
 from .public_fetch import https_parts, RetrievalError
+from .roles import RolePreferences, role_tier, upgraded
 from .screening import JobInput, Result, screen
 from .store import Store, timestamp
 from .theirstack import TheirStack, TheirStackError, job_data, search_body
 
 
-ROLES = ("Applied AI Engineer", "Python Backend Engineer", "AI Automation Engineer",
-         "Enterprise Integration Engineer", "Data Engineer", "Data Platform Engineer", "Technical Lead")
-FEED_TITLE = re.compile(r"\b(ai|llm|python|back.?end|integration|data|technical lead|software engineer)\b", re.I)
+# Free employer boards also keep nearby titles. Nova then ranks them by the work they describe.
+FEED_TITLE = re.compile(r"\b(ai|llm|python|back.?end|integration|software engineer)\b", re.I)
+SECONDARY_SHARE = 5     # One credit in five may go to secondary roles.
 SEARCH_LIMIT = 8
 FEED_LIMIT = 12
 AUTO_BOARD_MAX = 300
@@ -61,8 +62,7 @@ class Feed(BaseModel):
         return f"https://api.lever.co/v0/postings/{self.board}?mode=json"
 
 
-class DiscoverySettings(BaseModel):
-    roles: list[str] = Field(default_factory=lambda: list(ROLES), min_length=1, max_length=12)
+class DiscoverySettings(RolePreferences):
     preferences_confirmed_at: str | None = None
     theirstack: bool = False
     theirstack_schedule: Literal["twice_daily", "daily", "manual"] = "daily"
@@ -74,18 +74,6 @@ class DiscoverySettings(BaseModel):
     paid_search: bool = False
     keep_for_writing_cents: int = Field(default=20, ge=0, le=100)
     keep_for_afternoon_cents: int = Field(default=MAX_CENTS, ge=0, le=100)
-
-    @field_validator("roles")
-    @classmethod
-    def clean_roles(cls, roles: list[str]) -> list[str]:
-        cleaned = []
-        for role in roles:
-            role = " ".join(role.split())
-            if not 2 <= len(role) <= 60 or "," in role:
-                raise ValueError("Each target role needs 2–60 characters and no commas.")
-            if role.casefold() not in {item.casefold() for item in cleaned}:
-                cleaned.append(role)
-        return cleaned
 
 
 @dataclass
@@ -150,7 +138,7 @@ class Discovery:
     def settings(self) -> DiscoverySettings:
         with self.store.connect() as db:
             row = db.execute("SELECT value FROM settings WHERE key = 'discovery'").fetchone()
-        return DiscoverySettings.model_validate_json(row[0]) if row else DiscoverySettings()
+        return DiscoverySettings.model_validate(upgraded(row[0])) if row else DiscoverySettings()
 
     def configure(self, settings: DiscoverySettings):
         if len({(f.provider, f.board.lower()) for f in settings.feeds}) != len(settings.feeds):
@@ -159,8 +147,8 @@ class Discovery:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('discovery', ?)", (settings.model_dump_json(),))
         return settings
 
-    def confirm_preferences(self, roles: list[str]) -> DiscoverySettings:
-        config = self.settings().model_copy(update={"roles": roles, "preferences_confirmed_at": timestamp()})
+    def confirm_preferences(self, changes: dict) -> DiscoverySettings:
+        config = self.settings().model_copy(update={**changes, "preferences_confirmed_at": timestamp()})
         return self.configure(DiscoverySettings.model_validate(config.model_dump()))
 
     @staticmethod
@@ -293,7 +281,7 @@ class Discovery:
             db.execute("UPDATE discovery_boards SET last_checked = ?, last_status = ? WHERE provider = ? AND board = ?",
                        (timestamp(), status, feed.provider, feed.board.casefold()))
 
-    def feed_findings(self, feed: Feed, now: datetime):
+    def feed_findings(self, feed: Feed, now: datetime, preferences: RolePreferences):
         try:
             payload = json.loads(self.extractor.transport.get(feed.endpoint()).text)
             jobs = payload if feed.provider == "Lever" else payload["jobs"]
@@ -318,7 +306,10 @@ class Discovery:
             if not isinstance(raw, dict) or raw.get("isListed") is False:
                 continue
             title = raw.get("title") if feed.provider != "Lever" else raw.get("text")
-            if not isinstance(title, str) or not FEED_TITLE.search(title):
+            if not isinstance(title, str):
+                continue
+            tier = role_tier(title, preferences)
+            if tier == 3 or (tier == 2 and not FEED_TITLE.search(title)):
                 continue
             if feed.provider == "Ashby":
                 url = raw.get("jobUrl")
@@ -340,11 +331,12 @@ class Discovery:
                        else f"https://jobs.lever.co/{feed.board}/{posting}")
                 data = board_data(board, raw)
             data["company"] = data.get("company") or company or feed.company
-            candidates.append((url, data, freshness.board(feed.provider, raw)))
-        # Newest by any publication evidence first; undated postings last.
+            candidates.append((url, data, freshness.board(feed.provider, raw), tier))
+        # Primary roles first, then the newest by any publication evidence; undated postings last.
         candidates.sort(key=lambda item: item[2].latest or datetime.min.replace(tzinfo=UTC), reverse=True)
+        candidates.sort(key=lambda item: item[3])
         provider = f"{feed.provider} employer feed"
-        for url, data, evidence in candidates[:FEED_LIMIT]:
+        for url, data, evidence, _ in candidates[:FEED_LIMIT]:
             if expired(data.get("deadline")):
                 yield Finding(url, provider, "expired", notes=("The employer application deadline passed.",))
                 continue
@@ -431,22 +423,34 @@ class Discovery:
             if allowance <= 0:
                 notices.append("TheirStack paused: the account has no credits left this period.")
                 return []
-            watermark = last["watermark"] if last else iso(now - timedelta(days=2))
-            body = search_body(config.roles, limit=allowance, discovered_after=watermark,
-                               exclude_ids=sorted(set(seen))[-1000:])
-            page = self.theirstack.search(body)
         except TheirStackError as error:
             notices.append(str(error))
             return []
-        ids = [job["id"] for job in page.jobs if type(job.get("id")) is int]
-        # A full page may have more matches. Keep the watermark and exclude the IDs already paid for instead.
-        next_mark = iso(now) if len(page.jobs) < allowance else watermark
-        with self.store.connect(write=True) as db:
-            db.execute("""INSERT INTO provider_credits (provider, run_id, recorded_at, central_month, requested, returned,
-                       charged, remaining, watermark, job_ids) VALUES ('TheirStack', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                       (run_id, iso(now), month, allowance, len(page.jobs), page.charged, page.remaining, next_mark,
-                        json.dumps(ids)))
-        return [finding for job in page.jobs if (finding := self.theirstack_finding(job))]
+        watermark = last["watermark"] if last else iso(now - timedelta(days=2))
+        reserved = allowance // SECONDARY_SHARE if config.secondary_roles else 0
+        searches = [(False, allowance - reserved)] + ([(True, reserved)] if reserved else [])
+        jobs, complete = [], True
+        for index, (secondary, limit) in enumerate(searches):
+            try:
+                page = self.theirstack.search(search_body(config, limit=limit, discovered_after=watermark,
+                                                          exclude_ids=sorted(set(seen))[-1000:], secondary=secondary))
+            except TheirStackError as error:
+                notices.append(str(error))
+                break
+            ids = [job["id"] for job in page.jobs if type(job.get("id")) is int]
+            seen += ids
+            # A full page may have more matches. Keep the watermark until every search comes back short, and
+            # exclude the IDs already paid for instead.
+            complete = complete and len(page.jobs) < limit
+            next_mark = iso(now) if complete and index == len(searches) - 1 else watermark
+            with self.store.connect(write=True) as db:
+                db.execute("""INSERT INTO provider_credits (provider, run_id, recorded_at, central_month, requested,
+                           returned, charged, remaining, watermark, job_ids)
+                           VALUES ('TheirStack', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                           (run_id, iso(now), month, limit, len(page.jobs), page.charged, page.remaining, next_mark,
+                            json.dumps(ids)))
+            jobs += page.jobs
+        return [finding for job in jobs if (finding := self.theirstack_finding(job))]
 
     def record(self, run_id, finding, attempt=None, now=None):
         draft = finding.draft
@@ -541,7 +545,7 @@ class Discovery:
                     boards = self.boards_due(config)  # Include boards learned from this run's results.
                 for feed in boards:
                     try:
-                        found = list(self.feed_findings(feed, now))
+                        found = list(self.feed_findings(feed, now, config))
                         findings.extend(found)
                         self.checked_board(feed, "ok")
                     except RetrievalError:

@@ -321,7 +321,7 @@ DISPLAY = {"sql": "SQL", "azure": "Azure", "apis": "APIs", "etl": "ETL", "aws": 
            "langchain": "LangChain", "ai workflows": "AI workflows", "ai agents": "AI agents", "python": "Python",
            "java": "Java", "react": "React", "kafka": "Kafka", "spark": "Spark", "snowflake": "Snowflake",
            "airflow": "Airflow", "docker": "Docker", "kubernetes": "Kubernetes", "redis": "Redis", "django": "Django",
-           "flask": "Flask", "terraform": "Terraform", "salesforce": "Salesforce"}
+           "flask": "Flask", "llm": "LLM applications", "openai": "OpenAI", "terraform": "Terraform", "salesforce": "Salesforce"}
 
 
 def display_term(term: str, items: list[ProfileItem], facts: list[Fact]) -> str:
@@ -431,7 +431,11 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) ->
     if shown:
         opening += f" Your emphasis on {join_words(shown)} lines up closely with my recent work"
         consulting = any(kind == "engagement" for _, kind in roles.values())
-        if position and consulting:
+        # The official title is stated only where it helps the reader: a data role. It is never reworded.
+        related = position and words(position.value.title) & title
+        if position and consulting and not related:
+            opening += (f" at {position.value.employer}, where I deliver consulting engagements for enterprise clients.")
+        elif position and consulting:
             opening += (f" as a {position.value.title} at {position.value.employer}, where I deliver consulting "
                         "engagements for enterprise clients." if position.value.title else
                         f" at {position.value.employer}, where I deliver consulting engagements for enterprise clients.")

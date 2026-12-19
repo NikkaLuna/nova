@@ -6,27 +6,41 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .inventory import Fact
+from .roles import FOCUS_FLOOR, RolePreferences, role_focus, role_tier
 from .screening import FLOOR, YEARS, Result, required_years
 from .store import Job
 
 
 Dimension = Literal["Technical alignment", "Responsibilities", "Technical ownership",
-                    "Experience and seniority", "Compensation", "Advancement"]
+                    "Experience and seniority", "Compensation", "Advancement", "Role focus"]
 Level = Literal["direct", "transferable", "gap", "unknown"]
-WEIGHTS = {"Technical alignment": 30, "Responsibilities": 25, "Technical ownership": 15,
-           "Experience and seniority": 10, "Compensation": 10, "Advancement": 10}
+# Role focus is how much of the described work is the owner's target work (roles.py). The rest is inventory evidence.
+WEIGHTS = {"Technical alignment": 21, "Responsibilities": 18, "Technical ownership": 10,
+           "Experience and seniority": 7, "Compensation": 7, "Advancement": 7, "Role focus": 30}
 TOPICS = ("python", "apis", "langchain", "document automation", "sql", "typescript", "react",
           "salesforce", "terraform", "ci/cd", "etl", "integrations", "data pipelines",
           "ai workflows", "automation", "software development", "machine learning", "agent architecture",
           "evaluation", "monitoring", "java", "javascript", "aws", "azure", "gcp", "snowflake",
           "airflow", "kubernetes", "docker", "fastapi", "django", "flask", "postgresql", "redis",
           "kafka", "spark", "data modeling", "system design", "observability", "backend services", "ai agents",
-          "version control", "workflow orchestration", "event-driven systems", "production software")
+          "version control", "workflow orchestration", "event-driven systems", "production software",
+          "llm", "openai", "structured extraction", "error handling", "microservices")
+# Other wordings of the same topic, so postings and inventory facts meet on one name.
+ALIASES = {"llm": r"llms?|large language models?|generative ai|gen[ -]?ai",
+           "backend services": r"back[ -]?end",
+           "structured extraction": r"structured (?:data )?extraction|document (?:intelligence|processing|extraction)|"
+                                    r"(?:text|multi-entity) extraction|attachment ingestion",
+           "error handling": r"error[ -]handling|retries|bounded retries|fault[ -]toleran(?:t|ce)|exception handling",
+           "microservices": r"micro[ -]?services?"}
 REVIEWABLE_TOOLS = {"salesforce", "terraform", "ci/cd", "monitoring"}
 TRANSFER = {"langchain": {"ai workflows"}, "ai workflows": {"langchain"},
             "document automation": {"automation"}, "integrations": {"apis"},
             "backend services": {"apis", "fastapi", "django", "flask"},
-            "ai agents": {"langchain", "ai workflows"}, "workflow orchestration": {"airflow", "etl"}}
+            "ai agents": {"langchain", "ai workflows"}, "workflow orchestration": {"airflow", "etl"},
+            # Building backends, APIs or Python systems is software development, whatever the job title was.
+            "software development": {"backend services", "apis", "python"},
+            "production software": {"backend services", "apis", "python"},
+            "llm": {"langchain", "openai"}, "openai": {"llm"}, "microservices": {"apis", "backend services"}}
 REQUIRED = re.compile(r"\b(?:requirements|requires?|required|must|minimum|mandatory)\b", re.I)
 PREFERRED = re.compile(r"\b(?:preferred|nice to have|optional)\b", re.I)
 CORE = re.compile(r"\b(?:build|design|develop|maintain|implement|own|lead|deliver|create|administer|run)\b", re.I)
@@ -106,6 +120,8 @@ def normalize(value: str) -> str:
 
 
 def mentions(topic: str, text: str) -> bool:
+    if topic in ALIASES:
+        return bool(re.search(rf"(?<!\w)(?:{ALIASES[topic]})(?!\w)", text, re.I))
     suffix = "s?" if topic in {"api", "integration"} else ""
     return bool(re.search(rf"(?<!\w){re.escape(topic)}{suffix}(?!\w)", text, re.I))
 
@@ -254,7 +270,9 @@ def portfolio_fact(fact: Fact) -> bool:
 
 
 def score_evidence(job: Job, evidence: Evidence, facts: list[Fact], as_of: date,
-                   recorded_at: str) -> Evaluation:
+                   recorded_at: str, preferences: RolePreferences | None = None) -> Evaluation:
+    preferences = preferences or RolePreferences()
+    focus = role_focus(job.title, job.description, preferences)
     values = {"direct": Fraction(1), "transferable": Fraction(1, 2), "gap": Fraction(0)}
     components = []
     weighted = Fraction(0)
@@ -268,6 +286,8 @@ def score_evidence(job: Job, evidence: Evidence, facts: list[Fact], as_of: date,
                 known[criterion.topic] = min(known.get(criterion.topic, level), level)
         if dimension == "Compensation" and job.salary_min is not None and job.salary_min >= FLOOR:
             known["annual pay"] = Fraction(1) if job.salary_min >= 12_000_000 else Fraction(1, 2)
+        if dimension == "Role focus" and focus is not None:
+            known["target work"] = Fraction(focus, 100)
         average = sum(known.values(), Fraction(0)) / len(known) if known else None
         if average is not None:
             weighted += average * weight
@@ -308,9 +328,11 @@ def score_evidence(job: Job, evidence: Evidence, facts: list[Fact], as_of: date,
         placement, reason = "worth_reviewing", "Strong alignment based on inventory evidence that has yet to be reviewed."
     elif core_direct and (gaps or evidence.concerns) and all(item.topic in REVIEWABLE_TOOLS for item in gaps):
         placement, reason = "worth_reviewing", "Strong core alignment with specific gaps or conditions to review."
+    if score is not None and focus is not None and focus < FOCUS_FLOOR:
+        placement, reason = "opportunities_only", "Mostly ETL, SQL, reporting or BI work, which you ranked lower."
     return Evaluation(
         score=score, band=band, coverage=coverage, placement=placement, provisional=provisional,
-        career_priority=career_priority(job.title),
+        career_priority=role_tier(job.title, preferences),
         employer_preference={"established": 1, "startup": -1, "unknown": 0}[job.employer_maturity]
         - int(job.sector == "finance"),
         reason=reason, components=components, criteria=criteria, concerns=evidence.concerns,
@@ -321,11 +343,3 @@ def score_evidence(job: Job, evidence: Evidence, facts: list[Fact], as_of: date,
         confidence=evidence.confidence, recorded_at=recorded_at, as_of=as_of,
     )
 
-
-def career_priority(title: str) -> int:
-    families = (
-        r"applied ai", r"python.*backend|backend.*python", r"ai automation",
-        r"integration", r"data engineer", r"data platform", r"technical lead",
-    )
-    return next((index for index, family in enumerate(families) if re.search(family, title, re.I)),
-                len(families))

@@ -8,11 +8,12 @@ from .budget import Budget, BudgetExceeded, CENTRAL
 from .evidence import (Criterion, Evidence, Evaluation, EvaluationSummary, normalize,
                        posting_plan, score_evidence, support)
 from .inventory import Fact, matching_facts
+from .roles import load as load_preferences
 from .screening import YEARS, JobInput, Result, screen
 from .store import Job, Store, timestamp
 
 
-VERSIONS = ("balanced-rules-2", "mock-prompt-1", "structured-evidence-1")
+VERSIONS = ("balanced-rules-3", "mock-prompt-1", "structured-evidence-1")
 SIMULATED_MAX_CENTS = 3
 SIMULATED_ACTUAL_CENTS = 1
 
@@ -147,11 +148,12 @@ class Matching:
             return job, None
         with self.store.connect() as db:
             facts = matching_facts(db, False)
+            preferences = load_preferences(db)
         if not facts:
             return job, None
         as_of = datetime.now(UTC).astimezone(CENTRAL).date()
         evidence = verify(MockAdapter().evaluate(evaluation_text(job), facts, as_of), job, facts, as_of)
-        return job, score_evidence(job, evidence, facts, as_of, recorded_at)
+        return job, score_evidence(job, evidence, facts, as_of, recorded_at, preferences)
 
     def run(self, job_id: str) -> tuple[Evaluation, bool]:
         with self._evaluation_lock:
@@ -203,7 +205,29 @@ class Matching:
                 db.execute("INSERT OR IGNORE INTO evaluations VALUES (?, ?, ?, ?)",
                            (job.id, key, evidence.model_dump_json(), recorded_at))
                 db.execute("DELETE FROM deferred_evaluations WHERE job_id = ?", (job.id,))
-            return score_evidence(job, evidence, facts, as_of, recorded_at), False
+                preferences = load_preferences(db)
+            return score_evidence(job, evidence, facts, as_of, recorded_at, preferences), False
+
+    def refresh(self) -> int:
+        """Rescore jobs whose saved evaluation predates the current rules. Local only: no model call and no budget."""
+        refreshed = 0
+        if not isinstance(self.adapter, MockAdapter):
+            return refreshed
+        with self.store.connect(write=True) as db:
+            facts = matching_facts(db, False)
+            as_of = datetime.now(UTC).astimezone(CENTRAL).date()
+            for (job_id,) in db.execute("SELECT DISTINCT job_id FROM evaluations").fetchall():
+                job = self.store.get(db, job_id)
+                if job.synthetic or not facts or job.screening.status == Result.EXCLUDE or self._cached(db, job, facts):
+                    continue
+                try:
+                    evidence = verify(self.adapter.evaluate(evaluation_text(job), facts, as_of), job, facts, as_of)
+                except ValueError:
+                    continue    # Never stop Nova from starting. Evaluate match still works for this job.
+                db.execute("INSERT OR IGNORE INTO evaluations VALUES (?, ?, ?, ?)",
+                           (job.id, self.fingerprint(job, facts), evidence.model_dump_json(), timestamp()))
+                refreshed += 1
+        return refreshed
 
     def _cached(self, db, job: Job, facts: list[Fact]) -> Evaluation | None:
         if not facts or job.screening.status == Result.EXCLUDE:
@@ -217,4 +241,4 @@ class Matching:
         for criterion in evidence.criteria:
             if criterion.years is not None:
                 criterion.level, criterion.fact_ids = support(criterion, facts, as_of)
-        return score_evidence(job, evidence, facts, as_of, row["recorded_at"])
+        return score_evidence(job, evidence, facts, as_of, row["recorded_at"], load_preferences(db))
