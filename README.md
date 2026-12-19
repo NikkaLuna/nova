@@ -129,6 +129,10 @@ How it behaves:
 
 Templates and generated files are stored in `%LOCALAPPDATA%\Nova\phase1-demo-documents` and are included in every backup.
 
+### Professional positioning
+
+Open **Settings → Professional positioning** to enable job-specific emphasis and edit your general salary targets. If you have a Nova positioning JSON file, choose **Import and save positioning JSON** once. Role-specific salary targets go in that file. Nova saves the settings with this installation and uses them for matching and for new résumés and cover letters. Use **Regenerate** on existing drafts. Your evidence remains in **Professional Experience**, and discovery title preferences remain in **Settings → Discovery**.
+
 ## See how your search is going (Phase 6)
 Open **Analytics** to see your real records only; sample jobs are excluded. Filter by dates, job family, source and score band.
 - **Applications.** Each submitted application counts once, on its submission date, and drafts never count. Every rate shows its counts and pending cases, for example "1 of 2 (50%) · 1 pending". This covers screening or interview rate, any human response, rejections, and days to first human response. With fewer than 20 applications, Nova reminds you these are early signals.

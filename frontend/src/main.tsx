@@ -9,6 +9,7 @@ import { Backups } from "./backups";
 import { Constellation, Moon, Orbit } from "./celestial";
 import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, type DiscoveryOverview, type DiscoveryRun } from "./discovery";
 import { DocumentsPage, ResumeSettings } from "./documents";
+import { PositioningSettings } from "./positioning";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
 import { ApplicationsPage, AskNova, FollowUps, InterviewsPage, TrackApplication, upcomingInterviews, type TrackingOverview } from "./tracking";
@@ -187,9 +188,9 @@ function Listings({ jobs, saved, filter, setFilter, add, open }: {
   </>;
 }
 
-function Settings({ data, change, busy, discovery, discoveryChanged }: {
+function Settings({ data, change, busy, discovery, discoveryChanged, refresh }: {
   data: Dashboard; change: (settings: Preferences) => void; busy: boolean;
-  discovery?: DiscoveryOverview; discoveryChanged: () => Promise<void>;
+  discovery?: DiscoveryOverview; discoveryChanged: () => Promise<void>; refresh: () => Promise<void>;
 }) {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -213,6 +214,7 @@ function Settings({ data, change, busy, discovery, discoveryChanged }: {
       </dl>
     </section>
     <DiscoverySettingsPanel overview={discovery} changed={discoveryChanged} />
+    <PositioningSettings changed={refresh} />
     <ResumeSettings />
     <SimulatedBudget />
     <Backups />
@@ -335,7 +337,7 @@ function App() {
           jobs={page === "saved" ? data.jobs.filter(job => job.state === "saved") : data.jobs}
           saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open} />}
         {data && page === "settings" && <Settings data={data} change={next => void preferences(next)} busy={busy}
-          discovery={discovery} discoveryChanged={refreshDiscovery} />}
+          discovery={discovery} discoveryChanged={refreshDiscovery} refresh={refresh} />}
         {data && page === "experience" && <Experience changed={refresh} />}
         {data && page === "documents" && <DocumentsPage key={hash} jobs={data.jobs} request={documentRequest()} />}
       </div>

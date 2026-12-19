@@ -26,6 +26,7 @@ from .inventory import AddFact, DEMO, Fact, Inventory, InventoryImport, Review
 from .inventory_markdown import MarkdownInventory, parse_markdown_inventory
 from .openai_extraction import OptionalExtraction
 from .posting_extraction import PostingExtractor
+from .positioning import KEY as POSITIONING_KEY, Positioning, load_positioning
 from .profile import Edit as ProfileEdit, NewItem, ProfileItem, Review as ProfileReview, json_suggestions, markdown_suggestions
 from .public_fetch import RetrievalError, https_parts
 from .roles import RolePreferences, families
@@ -126,6 +127,17 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
 
     app = FastAPI(title="Nova", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+
+    @app.get("/api/profile/positioning")
+    def positioning() -> Positioning:
+        with store.connect() as db:
+            return load_positioning(db)
+
+    @app.put("/api/profile/positioning")
+    def update_positioning(profile: Positioning) -> Positioning:
+        with store.connect(write=True) as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (POSITIONING_KEY, profile.model_dump_json()))
+        return profile
 
     @app.get("/api/health")
     def health():

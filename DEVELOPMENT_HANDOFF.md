@@ -12,6 +12,19 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 
 ## Session log
 
+### 2026-12-19 · Codex · Cohere positioning review
+
+- Reviewed Nova's Cohere Health AI Engineer II output against the real inventory and original Word master through the running application with a temporary database. The first pass gave too little weight to comparable model grounding and cost-control work when the posting and inventory used different language. The local letter could also present an unmapped portfolio project as another employment role.
+- Added focused evidence matching for grounding, model costs and production validation. The cover letter keeps a measured outcome in the leading professional story where supported and labels portfolio examples explicitly. The eight focused positioning and cover-letter regression tests passed. Interview enhancements remain deferred in DEVELOPMENT_PLAN.md.
+- Downloaded both final DOCX files through the live local API. Microsoft Word verified the résumé at two pages and the cover letter at one. Reviewed all three rendered pages, checked the original résumé page setup and style definitions, and checked the approved 12-point letter body and letter margins. Both exports distinguish employment from consulting and cite inventory-backed accomplishments with the original metric scope. An isolated installation started with positioning disabled and saved its own profile. The owner's regular database was untouched and no paid provider was used.
+
+### 2026-12-19 · Codex · Professional positioning
+
+- Added an opt-in positioning profile in SQLite Settings, with job-specific emphasis and base-salary targets. A private import file was prepared for the owner outside the repository. No inventory records, saved documents, role filters or live database were changed.
+- The profile reuses cached evaluations and recognizes explicit, verified professional ownership while leaving tenure and hard exclusions intact. Document generation prioritizes posting-relevant ownership, technical depth, impact and leadership. A local résumé summary uses selected professional evidence, and a local cover letter leads with a relevant professional example. Optional AI receives the same priorities and falls back when it omits the lead evidence or proposes unsupported claims.
+- Settings import was verified in Edge against a temporary database. Focused document and matching tests use fixtures and a fake provider. No paid provider, live inventory or Word layout retest was used. The owner can import the profile once and regenerate existing drafts when wanted.
+- The owner directed that expanded interview preparation be deferred. The development plan records the requirements, and the existing local prep implementation remains as it was before positioning.
+
 ### 2026-12-18 · Claude Code · Hide excluded jobs (owner request)
 Display-only change: `isExcluded()` and `visibleJobs()` in `jobs.ts`, with the **Show excluded jobs** toggle in `main.tsx`. The preference is in browser storage (`nova.showExcluded`), so it is not part of Nova backups. Home's shortlist never shows excluded jobs. No backend change. 16 Vitest, the build and 11 Edge tests passed.
 

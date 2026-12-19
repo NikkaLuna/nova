@@ -5,7 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .inventory import Fact
+from .inventory import Fact, usable
+from .positioning import Positioning
 from .roles import FOCUS_FLOOR, RolePreferences, role_focus, role_tier
 from .screening import FLOOR, YEARS, Result, required_years
 from .store import Job
@@ -46,6 +47,8 @@ PREFERRED = re.compile(r"\b(?:preferred|nice to have|optional)\b", re.I)
 CORE = re.compile(r"\b(?:build|design|develop|maintain|implement|own|lead|deliver|create|administer|run)\b", re.I)
 SENIOR = re.compile(r"\b(?:architect|standards|independent|independently|senior ownership)\b", re.I)
 OWNERSHIP = re.compile(r"\b(?:own|ownership|lead|architect)\b", re.I)
+EXPLICIT_OWNERSHIP = re.compile(r"^\s*(?:I\s+)?(?:independently\s+)?(?:architected|owned)\s+[^.;\n]{0,90}"
+                                r"\b(?:api|service|platform|system|architecture|pipeline|application|workflow)s?\b", re.I)
 GROWTH = re.compile(r"\b(?:mentorship|mentoring|professional development|promotion)\b", re.I)
 CONCERNS = {
     "On-call": r"\bon[- ]call\b",
@@ -225,7 +228,7 @@ def day_requirement(as_of: date, years: int) -> int:
     return (as_of - start).days
 
 
-def support(requirement: Requirement, facts: list[Fact], as_of: date) -> tuple[Level, list[str]]:
+def support(requirement: Requirement, facts: list[Fact], as_of: date, explicit_ownership=False) -> tuple[Level, list[str]]:
     kinds = {"Responsibilities": {"responsibility", "ownership"}, "Technical ownership": {"ownership"},
              "Experience and seniority": {"tenure"}, "Advancement": {"advancement"}}
     allowed = kinds.get(requirement.dimension)
@@ -233,7 +236,10 @@ def support(requirement: Requirement, facts: list[Fact], as_of: date) -> tuple[L
     related = []
     for fact in facts:
         claim = fact.source
-        if allowed is not None and claim.kind not in allowed:
+        ownership = (explicit_ownership and requirement.dimension == "Technical ownership"
+                     and claim.kind == "responsibility" and usable(fact) and EXPLICIT_OWNERSHIP.match(claim.text)
+                     and requirement.topic in find_topics(re.split(r"[.;\n]", claim.text, maxsplit=1)[0], set()))
+        if allowed is not None and claim.kind not in allowed and not ownership:
             continue
         skills = {topic_name(normalize(skill.lower())) for skill in claim.skills}
         skills.update(find_topics(claim.text, set()))
@@ -270,9 +276,21 @@ def portfolio_fact(fact: Fact) -> bool:
 
 
 def score_evidence(job: Job, evidence: Evidence, facts: list[Fact], as_of: date,
-                   recorded_at: str, preferences: RolePreferences | None = None) -> Evaluation:
+                   recorded_at: str, preferences: RolePreferences | None = None,
+                   positioning: Positioning | None = None) -> Evaluation:
     preferences = preferences or RolePreferences()
     focus = role_focus(job.title, job.description, preferences)
+    personalized = positioning and positioning.enabled and not job.synthetic
+    criteria = evidence.criteria
+    if personalized:
+        adjusted = []
+        for item in criteria:
+            if item.dimension == "Technical ownership" and item.level != "direct":
+                level, ids = support(item, facts, as_of, explicit_ownership=True)
+                if level == "direct":
+                    item = item.model_copy(update={"level": level, "fact_ids": ids})
+            adjusted.append(item)
+        criteria = adjusted
     values = {"direct": Fraction(1), "transferable": Fraction(1, 2), "gap": Fraction(0)}
     components = []
     weighted = Fraction(0)
@@ -280,12 +298,16 @@ def score_evidence(job: Job, evidence: Evidence, facts: list[Fact], as_of: date,
     for dimension, weight in WEIGHTS.items():
         # A topic mentioned in several places counts once in its dimension.
         known = {}
-        for criterion in evidence.criteria:
+        for criterion in criteria:
             if criterion.dimension == dimension and criterion.level in values:
                 level = values[criterion.level]
                 known[criterion.topic] = min(known.get(criterion.topic, level), level)
         if dimension == "Compensation" and job.salary_min is not None and job.salary_min >= FLOOR:
-            known["annual pay"] = Fraction(1) if job.salary_min >= 12_000_000 else Fraction(1, 2)
+            preferred = 12_000_000
+            if personalized:
+                target = positioning.salary(job.title)
+                preferred = min(max(positioning.preferred, target.low), target.high) * 100
+            known["annual pay"] = Fraction(1) if job.salary_min >= preferred else Fraction(1, 2)
         if dimension == "Role focus" and focus is not None:
             known["target work"] = Fraction(focus, 100)
         average = sum(known.values(), Fraction(0)) / len(known) if known else None
@@ -294,7 +316,6 @@ def score_evidence(job: Job, evidence: Evidence, facts: list[Fact], as_of: date,
             coverage += weight
         components.append(Component(dimension=dimension, fit=round(100 * average) if average is not None else None))
 
-    criteria = evidence.criteria
     core = [item for item in criteria if item.dimension == "Responsibilities"]
     supported_work = any(item.level != "unknown" for item in criteria
                          if item.dimension in {"Technical alignment", "Responsibilities", "Technical ownership"})

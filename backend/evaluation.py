@@ -8,6 +8,7 @@ from .budget import Budget, BudgetExceeded, CENTRAL
 from .evidence import (Criterion, Evidence, Evaluation, EvaluationSummary, normalize,
                        posting_plan, score_evidence, support)
 from .inventory import Fact, matching_facts
+from .positioning import load_positioning
 from .roles import load as load_preferences
 from .screening import YEARS, JobInput, Result, screen
 from .store import Job, Store, timestamp
@@ -149,11 +150,12 @@ class Matching:
         with self.store.connect() as db:
             facts = matching_facts(db, False)
             preferences = load_preferences(db)
+            positioning = load_positioning(db)
         if not facts:
             return job, None
         as_of = datetime.now(UTC).astimezone(CENTRAL).date()
         evidence = verify(MockAdapter().evaluate(evaluation_text(job), facts, as_of), job, facts, as_of)
-        return job, score_evidence(job, evidence, facts, as_of, recorded_at, preferences)
+        return job, score_evidence(job, evidence, facts, as_of, recorded_at, preferences, positioning)
 
     def run(self, job_id: str) -> tuple[Evaluation, bool]:
         with self._evaluation_lock:
@@ -206,7 +208,8 @@ class Matching:
                            (job.id, key, evidence.model_dump_json(), recorded_at))
                 db.execute("DELETE FROM deferred_evaluations WHERE job_id = ?", (job.id,))
                 preferences = load_preferences(db)
-            return score_evidence(job, evidence, facts, as_of, recorded_at, preferences), False
+                positioning = load_positioning(db)
+            return score_evidence(job, evidence, facts, as_of, recorded_at, preferences, positioning), False
 
     def refresh(self) -> int:
         """Rescore jobs whose saved evaluation predates the current rules. Local only: no model call and no budget."""
@@ -241,4 +244,4 @@ class Matching:
         for criterion in evidence.criteria:
             if criterion.years is not None:
                 criterion.level, criterion.fact_ids = support(criterion, facts, as_of)
-        return score_evidence(job, evidence, facts, as_of, row["recorded_at"], load_preferences(db))
+        return score_evidence(job, evidence, facts, as_of, row["recorded_at"], load_preferences(db), load_positioning(db))

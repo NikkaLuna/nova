@@ -14,9 +14,11 @@ from pydantic import BaseModel, Field
 
 from .budget import CENTRAL
 from .evaluation import evaluation_text
-from .evidence import TOPICS, find_topics, mentions, normalize
+from .evidence import TOPICS, find_topics, mentions, normalize, portfolio_fact
 from .inventory import Fact, usable, withheld
 from .profile import ProfileItem
+from .positioning import Positioning, TRACKS, Track
+from .roles import has_term
 from .store import Job
 from .word_pages import Measurement, Renderer, RendererUnavailable
 from .word_template import (LETTER_DEFAULT, SEPARATOR, SKILLS_LABEL, Block, ResumePlan,
@@ -25,6 +27,30 @@ from .word_template import (LETTER_DEFAULT, SEPARATOR, SKILLS_LABEL, Block, Resu
 
 
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+CADENCE = re.compile(r"\b(?:daily|weekly|monthly|quarterly|annually|yearly|per\s+(?:day|week|month|quarter|year)|"
+                     r"each\s+(?:day|week|month|quarter|year)|every\s+(?:day|week|month|quarter|year))\b", re.I)
+WINDOW = re.compile(r"\b(?:validation|test|measurement|observation|evaluation|monitoring|pilot)\s+"
+                    r"(?:window|period|run|sample)\b", re.I)
+DELIVERY = re.compile(r"\b(?:independently\s+(?:architected|built|designed|implemented)|architected|owned|"
+                      r"technical ownership|sole (?:engineer|implementer)|led|mentored|onboarded)\b", re.I)
+OUTCOME = re.compile(r"\b(?:reduced|increased|cut|improved|accelerated|avoided|avoiding|saved|processed|validated|"
+                     r"without (?:failures|errors)|match rate)\b", re.I)
+RESPONSIBILITY_CLAIMS = {
+    "independent or sole ownership": re.compile(r"\b(?:independently|sole (?:engineer|implementer|owner)|"
+                                                r"single-handedly)\b", re.I),
+    "architectural ownership": re.compile(r"\b(?:architected|architectural ownership|owned the architecture)\b", re.I),
+    "personnel management": re.compile(r"\b(?:direct reports?|managed (?:an? |the |my )?(?:team|engineers|staff)|"
+                                       r"personnel management)\b", re.I),
+}
+# Related work can use different language on the posting and in the inventory.
+AI_DUTIES = (
+    (("retrieve external context", "give ai agents access", "grounded responses", "retrieval"),
+     ("grounded", "structured extraction", "api resolution", "retrieve")),
+    (("cost", "latency", "performance degradation"),
+     ("avoided", "avoiding", "latency", "inference controls", "rate limits")),
+    (("test coverage", "evaluation suites", "monitor deployed models", "running safely in production"),
+     ("validated", "validation", "automated testing", "bounded retries", "telemetry")),
+)
 MARKDOWN = re.compile(r"\*\*|__|`")
 MIN_BULLETS = {"engagement": 2, "position": 2, "project": 1}
 DEFAULT_BULLETS = {"engagement": 4, "position": 3, "project": 2}
@@ -193,9 +219,10 @@ def groups_for(items: list[ProfileItem], template_id: str | None = None) -> list
 
 
 def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structure: TemplateStructure,
-                 template_id: str) -> ResumeContent:
+                 template_id: str, positioning: Positioning | None = None) -> ResumeContent:
     required, preferred = job_keywords(job, facts)
-    lexical = lexical_scores(job, facts)
+    roles = section_roles(items)
+    scores = fact_scores(job, facts, positioning, roles)
     by_section: dict[str, list[Fact]] = {}
     for fact in facts:
         if fact.status == "rejected" or withheld(fact):
@@ -204,8 +231,7 @@ def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structur
 
     def ranked(sections: list[str]) -> list[Fact]:
         pool = [fact for section in sections for fact in by_section.get(section, [])]
-        return sorted(pool, key=lambda fact: (-relevance(fact, required, preferred) - lexical.get(fact.source.id, 0),
-                                              fact.source.id))
+        return sorted(pool, key=lambda fact: (-scores[fact.source.id], fact.source.id))
 
     chosen_words: list[set[str]] = []
 
@@ -265,6 +291,30 @@ def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structur
                         fact_ids=[])
     if summary:
         included.append(summary.id)
+        focus = positioning.focus(job) if positioning else ()
+        if focus:
+            used = {fact_id for group in groups for bullet in group.bullets for fact_id in bullet.fact_ids}
+            clients = consulting_clients(items)
+            available = min(420, max(325, len(summary.value.text)))
+            proof = []
+            for fact in sorted(facts, key=lambda fact: (-scores[fact.source.id], fact.source.id)):
+                text = clean(fact.source.text)
+                label, kind = roles.get(fact.source.project_id or "", ("", ""))
+                if (fact.source.id not in used or not usable(fact) or portfolio_fact(fact) or kind == "project"
+                    or not positioning_strength(fact, focus, required, preferred, job.description)
+                    or len(text) > min(265, available)
+                    or misattributions(text, clients) or not label):
+                    continue
+                if any(overlap(words(text), words(other.source.text)) >= 0.5 for other in proof):
+                    continue
+                proof.append(fact)
+                available -= len(text) + 2
+                if len(proof) == 2:
+                    break
+            if proof:
+                summary_line = Line(text=" ".join(clean(fact.source.text).rstrip(".") + "." for fact in proof),
+                                    fact_ids=[fact.source.id for fact in proof], origin="local",
+                                    rationale="Professional accomplishments aligned with the target role")
     return ResumeContent(summary=summary_line, skills=[item.value.text for item in skills], groups=groups,
                          items=included)
 
@@ -274,14 +324,44 @@ PAST_TENSE = {"built", "wrote", "led", "ran", "made", "drove", "grew", "cut", "s
               "rewrote", "undertook", "shipped", "spun", "stood", "wrote", "drew", "upheld", "split"}
 
 
-def fact_scores(job: Job, facts: list[Fact]) -> dict[str, float]:
+def positioning_strength(fact: Fact, focus: tuple[Track, ...], required: set[str], preferred: set[str],
+                         description: str) -> float:
+    if not focus or not usable(fact) or portfolio_fact(fact):
+        return 0
+    text = fact.source.text
+    signals = f"{text} {' '.join(fact.source.skills)}"
+    track = next((i for i, name in enumerate(focus) if any(has_term(term, signals) for term in TRACKS[name])), None)
+    if track is None:
+        return 0
+    applied_ai = focus[track] == "applied_ai" and any(
+        any(has_term(term, description) for term in posting_terms) and any(has_term(term, text) for term in fact_terms_)
+        for posting_terms, fact_terms_ in AI_DUTIES
+    )
+    if not applied_ai and not fact_terms(fact) & (required | preferred):
+        return 0
+    # Elevate indicators of responsibility and impact only after the fact matches the target work.
+    ownership = fact.source.kind == "ownership" or DELIVERY.search(text)
+    outcome = numbers(text) and OUTCOME.search(text)
+    return (2 if track == 0 else 1) + 2 * bool(ownership) + 1.5 * bool(outcome) + 3 * applied_ai
+
+
+def fact_scores(job: Job, facts: list[Fact], positioning: Positioning | None = None,
+                roles: dict[str, tuple[str, str]] | None = None) -> dict[str, float]:
     required, preferred = job_keywords(job, facts)
     lexical = lexical_scores(job, facts)
-    return {fact.source.id: relevance(fact, required, preferred) + lexical.get(fact.source.id, 0) for fact in facts}
+    scores = {fact.source.id: relevance(fact, required, preferred) + lexical.get(fact.source.id, 0) for fact in facts}
+    focus = positioning.focus(job) if positioning else ()
+    if not focus:
+        return scores
+    for fact in facts:
+        if (roles or {}).get(fact.source.project_id or "", ("", ""))[1] != "project":
+            scores[fact.source.id] += positioning_strength(fact, focus, required, preferred, job.description)
+    return scores
 
 
-def ranked_facts(job: Job, facts: list[Fact]) -> list[Fact]:
-    scores = fact_scores(job, facts)
+def ranked_facts(job: Job, facts: list[Fact], positioning: Positioning | None = None,
+                 roles: dict[str, tuple[str, str]] | None = None) -> list[Fact]:
+    scores = fact_scores(job, facts, positioning, roles)
     return sorted((fact for fact in facts if fact.status != "rejected"),
                   key=lambda fact: (-scores[fact.source.id], fact.source.id))
 
@@ -372,7 +452,7 @@ def role_lead(label: str, kind: str, index: int) -> str:
         return f"As a consultant supporting {label}, " if index % 2 == 0 else \
             f"During a consulting engagement with {label}, "
     if kind == "project":
-        return f"In my {label} project, "
+        return f"In my {label} project, " if label else "In a personal portfolio project, "
     if kind == "position":
         return f"At {label}, "
     return "In my recent work, " if index == 0 else "In another role, "
@@ -390,7 +470,8 @@ def clean_title(title: str) -> str:
     return re.sub(r"\s*[-–|(,]\s*(?:remote|hybrid|on-?site|usa?|united states)\)?\s*$", "", title, flags=re.I).strip() or title
 
 
-def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) -> CoverContent:
+def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact],
+                       positioning: Positioning | None = None) -> CoverContent:
     """A complete letter in connected prose, built only from confirmed profile details and inventory facts.
 
     Shape: a role-specific opening, two or three evidence paragraphs (one per engagement, position or project),
@@ -399,10 +480,15 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) ->
     """
     required, preferred = job_keywords(job, facts)
     roles = section_roles(items)
-    scores = fact_scores(job, facts)
+    scores = fact_scores(job, facts, positioning, roles)
+    focus = positioning.focus(job) if positioning else ()
     by_section: dict[str, list[Fact]] = {}
-    for fact in ranked_facts(job, facts):
-        by_section.setdefault(fact.source.project_id or "", []).append(fact)
+    for fact in ranked_facts(job, facts, positioning, roles):
+        section = fact.source.project_id or ""
+        if portfolio_fact(fact) and roles.get(section, ("", ""))[1] != "project":
+            section = f"Portfolio: {section}"
+            roles[section] = ("", "project")
+        by_section.setdefault(section, []).append(fact)
     title = words(job.title)
     role = clean_title(job.title)
     company = job.company or "your team"
@@ -412,6 +498,20 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) ->
         best = sum(scores[fact.source.id] for fact in by_section[section][:3])
         return best + 6 * len(words(section) & title)
     sections = sorted(by_section, key=lambda section: (-section_score(section), section))[:3]
+    if focus:
+        # Make a relevant professional story the lead, then keep the strongest complementary examples.
+        lead_section = next((section for section in sorted(by_section, key=lambda key: (-section_score(key), key))
+                             if roles.get(section, ("", ""))[1] in {"position", "engagement"}
+                             and positioning_strength(by_section[section][0], focus, required, preferred,
+                                                      job.description)), None)
+        if lead_section is not None:
+            sections = [lead_section, *(section for section in sections if section != lead_section)][:3]
+            pool = by_section[lead_section]
+            impact = next((fact for fact in pool[1:] if numbers(fact.source.text) and OUTCOME.search(fact.source.text)
+                           and positioning_strength(fact, focus, required, preferred, job.description)), None)
+            if impact and impact not in pool[:3]:
+                # Keep the leading ownership story and its next strongest example, then give impact a slot.
+                by_section[lead_section] = [*pool[:2], impact, *(fact for fact in pool[2:] if fact != impact)]
 
     # Posting requirements the inventory supports, most-evidenced first.
     support_count: dict[str, int] = {}
@@ -422,7 +522,12 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) ->
     for term in sorted(support_count, key=lambda value: (-support_count[value], value)):
         if not any(mentions(term, other) or mentions(other, term) for other in matched):
             matched.append(term)
-    shown = [display_term(term, items, facts) for term in matched[:3]]
+    lead_fact = by_section[lead_section][0] if focus and lead_section is not None else None
+    if lead_fact:
+        lead_terms = fact_terms(lead_fact)
+        matched.sort(key=lambda term: (term not in lead_terms, term not in required))
+    opening_terms = ([term for term in matched if term in lead_terms] if lead_fact else matched)[:3]
+    shown = [display_term(term, items, facts) for term in opening_terms]
     position = next((item for item in ordered_items(items) if item.kind == "position" and item.status == "approved"
                      and item.value.include and item.value.employer), None)
 
@@ -441,7 +546,8 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) ->
                         f" at {position.value.employer}, where I deliver consulting engagements for enterprise clients.")
         else:
             opening += "."
-        support = [next(fact.source.id for fact in facts if term in fact_terms(fact)) for term in matched[:3]]
+        support = [lead_fact.source.id if lead_fact and term in fact_terms(lead_fact)
+                   else next(fact.source.id for fact in facts if term in fact_terms(fact)) for term in opening_terms]
     paragraphs = [Line(text=opening, fact_ids=list(dict.fromkeys(support)), origin="local",
                        rationale="Posting title and matching evidence")]
 
@@ -463,11 +569,11 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) ->
                     continue
                 chosen[section].append(fact)
                 total += size
-    named = set(matched[:3])        # Posting terms already named, so the letter does not repeat itself.
+    named = set(opening_terms)
     for index, section in enumerate(section for section in sections if chosen[section]):
         sentences = [first_person(fact.source.text) for fact in chosen[section]]
         label, kind = roles.get(section, ("", ""))
-        lead = role_lead(label, kind, index) if label else role_lead("", "", index)
+        lead = role_lead(label, kind, index)
         first = sentences[0]
         body = [lead + first if first.startswith("I ") else
                 f"{lead.rstrip(', ')}, my work included the following. {first}"]
@@ -477,7 +583,7 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) ->
         # Tie the paragraph back to the posting, using only posting terms these facts support.
         relevant = [term for term in matched if term not in named
                     and any(term in fact_terms(fact) for fact in chosen[section])][:3]
-        if len(relevant) > 1:         # A single leftover term reads as filler.
+        if len(relevant) > 1 or (focus and relevant and index == 0):
             named.update(relevant)
             names = join_words([display_term(term, items, facts) for term in relevant])
             body.append([f"That work speaks directly to this role's focus on {names}.",
@@ -515,6 +621,20 @@ def validate_line(line: Line, facts: dict[str, Fact], approved_skills: list[str]
     extra = numbers(full) - numbers(evidence)
     if extra:
         problems.append(f"contains numbers not in its evidence ({', '.join(sorted(extra))})")
+    if line.origin == "openai":
+        for label, pattern in RESPONSIBILITY_CLAIMS.items():
+            if pattern.search(full) and not pattern.search(evidence):
+                problems.append(f"claims {label} without supporting evidence")
+    if numbers(full) and line.origin == "openai":
+        source_cadence = {match.group().lower() for match in CADENCE.finditer(evidence)}
+        if any(match.group().lower() not in source_cadence for match in CADENCE.finditer(full)):
+            problems.append("adds an unsupported reporting cadence to a numerical claim")
+        for fact in cited:
+            scope = fact.source.measurement_scope or ""
+            if (numbers(full) & numbers(fact.source.text) and WINDOW.search(f"{fact.source.text} {scope}")
+                and not WINDOW.search(full) and normalize(fact.source.text) not in normalize(full)):
+                problems.append("drops the documented measurement window from a numerical claim")
+                break
     terms = set(TOPICS) | {skill.lower() for skill in approved_skills} | {
         skill.lower() for fact in facts.values() for skill in fact.source.skills}
     supported = {skill.lower() for fact in cited for skill in fact.source.skills} | {

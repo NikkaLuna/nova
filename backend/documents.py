@@ -21,6 +21,7 @@ from .backup import documents_dir
 from .budget import CENTRAL, BudgetExceeded
 from .inventory import TRUST_KEY, Fact, fact_row, inventory_trusted, usable, withheld
 from .openai_drafting import OpenAIDrafting, drafting_status
+from .positioning import brief, load_positioning
 from .profile import INCLUDABLE, Profile, ProfileItem, template_suggestions, used
 from .screening import Result
 from .store import Store, Job, timestamp
@@ -328,12 +329,13 @@ class Documents:
             template, _ = self._active_template(db)
             items = self.profile.items(db)
             facts = list(self._facts(db).values())
+            positioning = load_positioning(db)
             if kind == "resume":
                 if not any(item.kind == "name" for item in items) or not any(item.kind == "contact" for item in items):
                     raise ValueError("Add your name and contact line to the résumé profile first.")
-                content = draft_resume(job, items, facts, template.structure, template.id)
+                content = draft_resume(job, items, facts, template.structure, template.id, positioning)
             else:
-                content = draft_cover_letter(job, items, facts)
+                content = draft_cover_letter(job, items, facts, positioning)
             document_id = hashlib.sha256(f"{job_id}:{kind}:{timestamp()}".encode()).hexdigest()[:16]
             db.execute("INSERT INTO documents VALUES (?, ?, ?, ?, ?)", (document_id, job_id, kind, template.id, timestamp()))
             self._insert_revision(db, document_id, 1, content, "local")
@@ -369,10 +371,11 @@ class Documents:
             template, _ = self._active_template(db)
             items = self.profile.items(db)
             facts = {fact_id: fact for fact_id, fact in self._facts(db).items() if usable(fact)}
+            positioning = load_positioning(db)
             if kind == "resume":
-                content = draft_resume(job, items, list(facts.values()), template.structure, template.id)
+                content = draft_resume(job, items, list(facts.values()), template.structure, template.id, positioning)
             else:
-                content = draft_cover_letter(job, items, list(facts.values()))
+                content = draft_cover_letter(job, items, list(facts.values()), positioning)
             existing = db.execute("SELECT id FROM documents WHERE job_id = ? AND kind = ?", (job_id, kind)).fetchone()
             if existing:
                 document_id = existing["id"]
@@ -386,11 +389,13 @@ class Documents:
         origin, notes = "local", []
         if drafting["enabled"]:
             try:
+                guidance = brief(positioning.focus(job))
                 if isinstance(content, ResumeContent):
-                    content, notes = self.drafter.tailor(content, job, facts, skills, consulting_clients(items))
+                    content, notes = self.drafter.tailor(content, job, facts, skills, consulting_clients(items), guidance)
                 else:
-                    ranked = [fact.source.id for fact in ranked_facts(job, list(facts.values()))]
-                    content, notes = self.drafter.write_letter(job, facts, ranked, section_roles(items), skills, content)
+                    roles = section_roles(items)
+                    ranked = [fact.source.id for fact in ranked_facts(job, list(facts.values()), positioning, roles)]
+                    content, notes = self.drafter.write_letter(job, facts, ranked, roles, skills, content, guidance)
                 origin = "openai" if any(line.origin == "openai" for line in (
                     [content.summary, *(line for group in content.groups for line in group.bullets)]
                     if isinstance(content, ResumeContent) else content.paragraphs)) else "local"

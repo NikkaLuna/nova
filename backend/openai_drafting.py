@@ -16,6 +16,7 @@ from typing import Callable
 from pydantic import BaseModel, ConfigDict, Field
 
 from .budget import Budget
+from .evidence import portfolio_fact
 from .inventory import Fact
 from .openai_extraction import MODEL, PRICE_VERSION
 from .store import Job
@@ -67,6 +68,17 @@ TAILOR_INSTRUCTIONS = (
 )
 POOL_EXTRA = 4          # Candidate facts offered beyond each group's bullet count.
 LETTER_FACTS = 12       # Highest-ranked inventory facts offered for a cover letter.
+
+
+def positioned(instructions: str, guidance) -> str:
+    if not guidance:
+        return instructions
+    return (f"{instructions} Job-specific emphasis, only where the cited facts support it: {' '.join(guidance)} "
+            "Build the summary or opening narrative around the supplied priority facts. Connect their engineering "
+            "decisions, ownership and outcomes to the employer's work. Prefer professional evidence over equally "
+            "relevant portfolio work. State only verified scope and "
+            "preserve the distinction between investigated, planned, validated and delivered work. Keep metrics "
+            "within their measurement window. Avoid unsupported job levels, experience duration and confidential details.")
 
 LETTER_INSTRUCTIONS = (
     "You write a complete, job-specific cover letter body for one posting, in the first person, using only the "
@@ -141,13 +153,13 @@ class OpenAIDrafting:
                                "excerpt": job.description[:POSTING_LIMIT]}, "targets": lines}
         return json.dumps(payload, ensure_ascii=False), targets
 
-    def bound_cents(self, payload: str) -> int:
-        # Conservative: at most one token per two characters of input.
-        tokens = ceil((len(payload) + len(INSTRUCTIONS)) / 2) + 500
+    def bound_cents(self, payload: str, instructions: str = INSTRUCTIONS) -> int:
+        # Size the actual request, including its instructions and a buffer for the structured-output contract.
+        tokens = len(payload.encode("utf-8")) + len(instructions.encode("utf-8")) + 500
         return ceil(tokens * INPUT_CENTS_PER_TOKEN + MAX_OUTPUT_TOKENS * OUTPUT_CENTS_PER_TOKEN)
 
     def _call(self, payload: str, instructions: str):
-        reserved = self.bound_cents(payload)
+        reserved = self.bound_cents(payload, instructions)
         attempt = self.budget.reserve(feature="document_drafting", price_version=PRICE_VERSION,
                                       cents=reserved, evaluation=False)
         try:
@@ -167,7 +179,7 @@ class OpenAIDrafting:
         return response.output_parsed.lines if response.output_parsed else []
 
     def tailor(self, content: ResumeContent, job: Job, facts: dict[str, Fact],
-               approved_skills: list[str], clients: list[str] = ()) -> tuple[ResumeContent, list[str]]:
+               approved_skills: list[str], clients: list[str] = (), guidance=()) -> tuple[ResumeContent, list[str]]:
         """Let the model choose and word bullets from each group's ranked pool. Invalid lines fall back to local ones."""
         pools: dict[str, tuple[int, list[str]]] = {}
         groups = []
@@ -181,11 +193,13 @@ class OpenAIDrafting:
             pools[key] = (index, pool)
             groups.append({"group": key, "slots": slots,
                            "pool": [{"id": fact_id, "text": facts[fact_id].source.text} for fact_id in pool]})
+        priority = set(content.summary.fact_ids) if guidance else set()
         payload = json.dumps({"posting": {"title": job.title, "company": job.company,
                                           "excerpt": job.description[:POSTING_LIMIT]},
-                              "summary": {"current": content.summary.text, "approved_skills": content.skills},
+                              "summary": {"current": content.summary.text, "approved_skills": content.skills,
+                                          "priority_fact_ids": sorted(priority)},
                               "groups": groups}, ensure_ascii=False)
-        proposals = self._call(payload, TAILOR_INSTRUCTIONS)
+        proposals = self._call(payload, positioned(TAILOR_INSTRUCTIONS, guidance))
         updated = content.model_copy(deep=True)
         warnings, rejected, chosen = [], 0, {key: [] for key in pools}
         taken: set[str] = set()
@@ -195,6 +209,8 @@ class OpenAIDrafting:
                 candidate = Line(id=updated.summary.id, text=proposal.text.strip() or updated.summary.text,
                                  fact_ids=proposal.fact_ids, rationale=proposal.rationale, origin="openai")
                 problems = [] if set(proposal.fact_ids) <= every else ["cites facts outside its request"]
+                if priority and (not priority.intersection(proposal.fact_ids) or not set(proposal.fact_ids) <= priority):
+                    problems.append("does not stay grounded in the selected professional accomplishments")
                 problems += validate_line(candidate, facts, approved_skills, allowed_text=content.summary.text,
                                           requires_facts=False)
                 problems += misattributions(candidate.text, list(clients))
@@ -227,9 +243,19 @@ class OpenAIDrafting:
         for key, (index, pool) in pools.items():
             group = updated.groups[index]
             lines = chosen[key]
+            original = content.groups[index].bullets
+            anchors = [line for line in original if priority.intersection(line.fact_ids)]
+            for anchor in anchors:
+                if any(set(anchor.fact_ids).intersection(line.fact_ids) for line in lines):
+                    continue
+                if len(lines) == len(original):
+                    replace = next(i for i in reversed(range(len(lines))) if not priority.intersection(lines[i].fact_ids))
+                    taken.difference_update(lines.pop(replace).fact_ids)
+                lines.insert(0, anchor.model_copy())
+                taken.update(anchor.fact_ids)
             # Fill any shortfall with Nova's own ranked bullets (exact fact text) that are not already used.
-            for line in content.groups[index].bullets:
-                if len(lines) >= len(content.groups[index].bullets):
+            for line in original:
+                if len(lines) >= len(original):
                     break
                 if not taken & set(line.fact_ids):
                     lines.append(line.model_copy())
@@ -246,31 +272,40 @@ class OpenAIDrafting:
         return updated, warnings
 
     def write_letter(self, job: Job, facts: dict[str, Fact], ranked: list[str], roles: dict[str, tuple[str, str]],
-                     approved_skills: list[str], local: CoverContent) -> tuple[CoverContent, list[str]]:
+                     approved_skills: list[str], local: CoverContent, guidance=()) -> tuple[CoverContent, list[str]]:
         """A complete letter from the top-ranked facts. Organization names travel only as placeholders, each with
         its relationship (employer, consulting client or project). A paragraph that presents a client as an
         employer is rejected."""
         relationship = {"engagement": "consulting client", "position": "employer", "project": "personal project"}
         clients = sorted({label for label, kind in roles.values() if kind == "engagement"}, key=len, reverse=True)
-        offered = [fact_id for fact_id in ranked if fact_id in facts][:LETTER_FACTS]
+        # The local lead paragraph has already selected a professional example tied to the posting.
+        priority = [fact_id for fact_id in local.paragraphs[1].fact_ids if
+                    fact_id in facts and roles.get(facts[fact_id].source.project_id or "", ("", ""))[1]
+                    in {"position", "engagement"}][:1] if guidance and len(local.paragraphs) > 2 else []
+        offered = list(dict.fromkeys([*priority, *(fact_id for fact_id in ranked if fact_id in facts)]))[:LETTER_FACTS]
         placeholders: dict[str, str] = {}
         entries = []
         for fact_id in offered:
             section = facts[fact_id].source.project_id or ""
             label, kind = roles.get(section, ("", ""))
             entry = {"id": fact_id, "text": facts[fact_id].source.text}
+            if portfolio_fact(facts[fact_id]):
+                kind = "project"
+            if kind:
+                entry["relationship"] = relationship[kind]
             if label:
                 key = next((key for key, value in placeholders.items() if value == label), None)
                 if key is None:
                     key = "{{" + chr(ord("A") + len(placeholders)) + "}}"
                     placeholders[key] = label
                 entry["organization"] = key
-                entry["relationship"] = relationship.get(kind, "organization")
             entries.append(entry)
         payload = json.dumps({"posting": {"title": job.title, "company": job.company,
                                           "excerpt": job.description[:POSTING_LIMIT]},
-                              "approved_skills": approved_skills, "facts": entries}, ensure_ascii=False)
-        proposals = [line for line in self._call(payload, LETTER_INSTRUCTIONS) if line.target == "paragraph"]
+                              "approved_skills": approved_skills, "facts": entries,
+                              "priority_fact_ids": priority}, ensure_ascii=False)
+        proposals = [line for line in self._call(payload, positioned(LETTER_INSTRUCTIONS, guidance))
+                     if line.target == "paragraph"]
         allowed_text = " ".join([job.title, job.company, *placeholders.values()])
         paragraphs, problems = [], []
         for index, proposal in enumerate(proposals[:5]):
@@ -293,6 +328,8 @@ class OpenAIDrafting:
                 return local, [f"Kept Nova's own letter because an OpenAI paragraph {found[0]}."]
             paragraphs.append(line)
         evidence = [line for line in paragraphs if line.fact_ids]
+        if priority and not any(priority[0] in line.fact_ids for line in paragraphs[:2]):
+            return local, ["Kept Nova's own letter because the draft omitted the leading professional example."]
         if len(paragraphs) < 3 or not evidence:
             return local, ["Kept Nova's own letter because the OpenAI draft was incomplete."]
         letter = local.model_copy(update={"paragraphs": paragraphs})

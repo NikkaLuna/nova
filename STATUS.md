@@ -4,6 +4,10 @@ Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner
 
 Nova serves the local dashboard, sample and manual jobs, screening, save/dismiss/restore, and decision history. Nova matches manual postings automatically on inventory import and on posting creation or updates. Approval is optional for matching. Evaluations that cite unreviewed entries are provisional and rejected facts are excluded. Evaluation reuse and simulated budget protections remain in place.
 
+**Professional positioning.** Settings accepts an optional local profile for focus areas and salary targets. When enabled, Nova prioritizes verified professional accomplishments in résumé bullets, builds the summary from job-relevant evidence, and leads the cover letter with a relevant professional example. The expanded interview preparation requirements are deferred in DEVELOPMENT_PLAN.md. See README.md for the one-time import.
+
+Verified December 19 through the live local application with a temporary database, the real Cohere Health posting and inventory, and the original Word master. The résumé measured two pages and the cover letter one in Microsoft Word. The positioning and letter regression checks passed.
+
 Add Job and Edit posting support on-demand URL analysis with editable extracted fields and a compatibility preview. Greenhouse, Lever and Ashby use public posting APIs. Permitted pages can fall back to JobPosting metadata or readable HTML.
 
 **Documents (Phase 3).**
