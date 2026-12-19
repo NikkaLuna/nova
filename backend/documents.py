@@ -618,14 +618,16 @@ class Documents:
                        (page_check.model_dump_json(), json.dumps(ats), current["id"]))
             return self._view(db, document_id)
 
-    LETTER_FILL = (0.85, 0.90)    # Target share of the page's usable height.
+    LETTER_FILL = (0.95, 0.985)    # Target share of the usable height: text ends 0.75–1 inch above the page bottom.
 
     def _fit_letter(self, document_id: str, content: CoverContent) -> tuple[CoverContent, PageCheck]:
-        """Choose the layout step that keeps the letter on one page and fills about 85–90% of it.
+        """Choose the layout step that keeps the letter on one page and ends 0.75–1 inch above its bottom.
 
         Starts from the content's step and moves one step at a time, measuring each in Word. A step that lands just
-        past the range wins only if it is closer to it. Without Word the letter keeps its default step.
+        past the range wins only if it is closer to it. A short letter stops at the last step and keeps its natural
+        whitespace. Without Word the letter keeps its default step.
         """
+        content = content.model_copy(update={"layout": min(content.layout, len(LETTER_LAYOUTS) - 1)})
         best, best_check = content, self._measure_letter(document_id, content)
         if best_check.status == "unverified":
             return best, best_check
@@ -652,9 +654,6 @@ class Documents:
                 best, best_check = candidate, check
                 if (check.fill or 0) >= self.LETTER_FILL[0]:
                     break
-        if best_check.status == "verified" and (best_check.fill or 0) < self.LETTER_FILL[0]:
-            best_check.notes.append(f"The letter fills about {round(100 * (best_check.fill or 0))}% of the page at "
-                                    "the most generous readable spacing. Add relevant inventory facts for a fuller letter.")
         return best, best_check
 
     def _measure_letter(self, document_id: str, content: CoverContent) -> PageCheck:

@@ -12,6 +12,17 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 
 ## Session log
 
+### 2026-12-18 · Claude Code · Final cover-letter typography (targeted fix)
+The owner asked for 12 pt text, 1.2–1.25 line spacing, 10–12 pt between paragraphs and a closer signature, with no content or generation change.
+
+**Changed:** `LETTER_LAYOUTS` and `LETTER_SIGN_OFF` in `word_template.py`; the fill target in `documents.py`, which also no longer suggests adding facts to fill a short letter; `CoverContent.layout` in `tailoring.py` has no upper limit, so letters saved with older step numbers still open.
+
+**Validation:** 156 pytest. The Cognizant letter was regenerated in a scratch copy (since deleted) and checked once visually: identical text, one page, no clipping.
+
+**Known result:** that 302-word letter ends about 1.8 inches above the page bottom, not the 0.75–1 inch aimed for. The type and spacing are at the owner's maximum. Do not keep tuning pagination unless the owner asks.
+
+**Owner step:** restart Nova and click Regenerate on the Cognizant letter. Exported files are never changed.
+
 ### 2026-12-18 · Claude Code · Cover-letter formatting (targeted fix)
 The owner approved the letter content and asked for formatting only. `LETTER_LAYOUTS` steps now include the font size, letters set their own margins, and the target is 85–90% of one page. The GitLab letter was regenerated in a scratch copy (since deleted): identical text, 87% full. The owner regenerates existing letters in Nova.
 

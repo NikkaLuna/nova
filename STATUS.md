@@ -88,7 +88,11 @@ Cover-letter fix (stabilization, Dec 18):
 - The UnitedHealth Group letter, regenerated in an isolated copy of a verified backup and measured in real Word: 309 words, one page, 78% full, clients named as consulting engagements.
 - Not run: the Edge suite (no frontend change) and a live OpenAI letter.
 
-Cover-letter formatting (Dec 18, evening):
+Final cover-letter typography (Dec 18, night):
+- `python -m pytest -q` passed 156 tests, run in three parallel groups. No frontend change, so the frontend and Edge tests were not rerun.
+- The Cognizant letter, regenerated in an isolated copy of a verified backup and checked in real Word: same text (302 words), 12 pt, 1.25 line spacing, 12 pt between paragraphs, one page. It ends about 1.8 inches above the page bottom, short of the 0.75–1 inch aim, because every spacing setting is already at its requested maximum.
+
+Cover-letter formatting (Dec 18, evening; superseded by the entry above):
 - The GitLab letter, regenerated in an isolated copy of a verified backup and measured in real Word: same text, 12 pt, 1.15 line spacing, one page, 87% full.
 - Analytics now converts UTC timestamps to Central days, so evening records count on the right day.
 - Backend tests: 156 passed, after that fix.

@@ -406,9 +406,10 @@ def render_resume(data: bytes, structure: TemplateStructure, plan: ResumePlan) -
 # Letter layout steps, tightest first: (body font size, line spacing as a multiple, space after paragraphs in points).
 # Letters start at LETTER_DEFAULT and grow to fill the page; the steps below it exist only for letters that would
 # otherwise run onto a second page. The font family and the letterhead always come from the template.
-LETTER_LAYOUTS = [(10.5, 1.0, 5), (11, 1.05, 6), (11.5, 1.1, 6), (11.5, 1.15, 8), (11.5, 1.15, 10), (12, 1.15, 10),
-                  (12, 1.15, 12), (12, 1.15, 14), (12, 1.15, 16)]
-LETTER_DEFAULT = 3
+LETTER_LAYOUTS = [(10.5, 1.0, 5), (11, 1.05, 6), (11.5, 1.1, 8), (12, 1.15, 8), (12, 1.2, 10), (12, 1.2, 12),
+                  (12, 1.25, 12)]
+LETTER_DEFAULT = 4
+LETTER_SIGN_OFF = 6             # Points between the closing and the typed name.
 LETTER_MARGINS = (0.6, 0.5)     # Inches: top and bottom, left and right.
 
 
@@ -457,7 +458,7 @@ def render_letter(data: bytes, structure: TemplateStructure, name: Block, contac
             spacing.space_before = Pt(after * 1.5) if index == 0 else Pt(after) if index == last - 1 else Pt(0)
             spacing.space_after = Pt(0) if index in (last - 1, last) else Pt(after * 1.5) if index == 0 else Pt(after)
             if index == last:
-                spacing.space_before = Pt(after * 2)     # Room to sign above the typed name.
+                spacing.space_before = Pt(LETTER_SIGN_OFF)
     buffer = io.BytesIO()
     document.save(buffer)
     return buffer.getvalue()
