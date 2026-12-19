@@ -7,6 +7,8 @@ Run applicable tests and builds, fix failures, report actual evidence. Distingui
 
 Read DISCOVERY.md for sourcing rules and required offline tests.
 
+Changes to document generation must pass the document regression gate in TESTING.md. Report any unavailable Word validation or unmet acceptance target.
+
 # Shared development workflow
 The owner alternates between OpenAI Codex (this file) and Claude Code (CLAUDE.md). Both follow the same rules and documents. Neither has private instructions that change Nova's behaviour.
 

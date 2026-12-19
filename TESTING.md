@@ -1,4 +1,18 @@
 # Acceptance checks
+
+## Required document-generation regression gate
+
+Apply this gate whenever changing document selection, writing, validation, or rendering. Use a focused fixture run and, when Word is available, one bounded end-to-end check through the running app with the Cohere Health AI Engineer II snapshot, owner-provided inventory and the approved original master in an isolated database. Never write to the master or add the owner's data to fixtures. Report any unmet target using Word's own page measurements.
+
+| Area | Acceptance criteria |
+| --- | --- |
+| Template | Preserve the approved Word page setup, typography, heading order, list formatting and valid link targets. Keep the letterhead and approved letter spacing. Inspect the rendered pages for clipped text, stranded headings, split bullets and awkward gaps. |
+| Résumé | Word verifies exactly two pages. Aim for 36–54 pt (0.5–0.75 in) of total paper-edge whitespace on page two when relevant verified evidence fits. Test an unused candidate from a section ending on page one when it can improve page two. Keep the search bounded and exclude irrelevant or repeated claims. |
+| Résumé content | Retain a synthesized professional summary, verified role-specific skills, correct employer and client attribution, chronological engagement order and role-relevant emphasis. Relevant verified document intelligence and retrieval work can replace a weaker portfolio project. Keep it separate from paid work. |
+| Cover letter | Word verifies one page. Aim for 350–450 body words when the inventory supports that much relevant content and the approved layout can accommodate it. Lead with role fit and cover architecture, engineering decisions, reliability or measured impact, and why that work matters to the employer. Keep paragraphs coherent and avoid copied bullets, repetitive transitions and filler. |
+| Evidence | Trace skills and substantive claims to eligible inventory records. Preserve attribution, employment titles, ownership, the original scope of metrics, and the difference between professional and project work. Skip unsupported claims. Local generation meets these checks, and optional AI preserves the same rules and shared budget. |
+
+If evidence runs out, report the resulting whitespace or length rather than padding. A known page-count or page-flow failure must still block export. Visual review and code changes do not by themselves count as Word validation.
 Use pytest, frontend tests and a browser smoke test. Record operating system, commands, results and unavailable checks.
 
 Use table-driven fixtures for screening and scoring and a temporary SQLite database for persistence, competing budget reservations and restores. Simulate providers and retrieval in regression tests. Keep browser smoke coverage focused on owner workflows. Run the existing Phase 1 suite when changing shared behavior.

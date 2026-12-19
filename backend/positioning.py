@@ -42,6 +42,7 @@ class Positioning(BaseModel):
     preferred: int = Field(default=120_000, ge=1_000, le=1_000_000)
     stretch: int | None = Field(default=None, ge=1_000, le=1_000_000)
     role_targets: dict[str, SalaryRange] = Field(default_factory=dict, max_length=20)
+    engagement_order: list[str] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def validate_profile(self):

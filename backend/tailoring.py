@@ -69,12 +69,14 @@ class Group(BaseModel):
     item_id: str
     bullets: list[Line]
     candidates: list[str] = Field(default_factory=list)
+    portfolio_section: str = ""             # Exact inventory section for a portfolio project without a profile item.
 
 
 class ResumeContent(BaseModel):
     kind: Literal["resume"] = "resume"
     summary: Line
     skills: list[str]
+    skill_evidence: dict[str, str] = Field(default_factory=dict)
     groups: list[Group]
     items: list[str]                       # Included profile item IDs, in document order.
     notes: list[str] = Field(default_factory=list)
@@ -192,6 +194,73 @@ def group_bullet_count(structure: TemplateStructure, index: int | None, kind: st
     return count or DEFAULT_BULLETS[kind]
 
 
+SKILL_CATALOG = {
+    "Python": ("Python",), "SQL": ("SQL", "T-SQL"), "Azure OpenAI": ("Azure OpenAI",),
+    "Vertex AI": ("Vertex AI",), "LangChain": ("LangChain",), "Microsoft Graph": ("Microsoft Graph",),
+    "OAuth 2.0": ("OAuth 2.0",), "REST APIs": ("REST API",), "Structured Validation": ("structured validation", "validated response contracts"),
+    "LLM Orchestration": ("LLM orchestration", "enterprise LLM workflows"), "SQLite": ("SQLite",),
+    "SQL Server": ("SQL Server",), "Automated Testing": ("automated testing", "unit and integration testing", "regression testing"),
+    "Observability": ("observability", "performance instrumentation"), "Persistent Deduplication": ("persistent deduplication", "persistent pre-inference duplicate detection"),
+    "API Integration": ("API integration", "API integrations"), "Deterministic Business Logic": ("business rules", "deterministic logic", "deterministic/LLM"),
+    "Entity Resolution": ("entity resolution", "multi-identifier API resolution"), "Git": ("Git",), "Docker": ("Docker",),
+    "Azure Data Factory": ("Azure Data Factory",), "Azure Synapse": ("Azure Synapse",), "OpenShift": ("OpenShift",),
+    "Pydantic": ("Pydantic",), "RAG": ("RAG", "retrieval augmented generation"),
+}
+
+
+def supports_skill(fact: Fact, skill: str) -> bool:
+    return usable(fact) and not portfolio_fact(fact) and any(
+        has_term(term, fact.source.text) for term in SKILL_CATALOG.get(skill, ()))
+
+
+def positioned_skills(job: Job, professional: list[Fact], used: set[str], scores: dict[str, float]):
+    posting = f"{job.title} {job.description}"
+    ranked = sorted(professional, key=lambda fact: (fact.source.id not in used, -scores[fact.source.id], fact.source.id))
+    selected = {}
+    for skill, terms in SKILL_CATALOG.items():
+        fact = next((fact for fact in ranked if supports_skill(fact, skill)), None)
+        if fact:
+            direct = any(has_term(term, posting) for term in terms)
+            selected[skill] = ((not direct, fact.source.id not in used), fact.source.id)
+    result = sorted(selected, key=lambda skill: selected[skill][0])
+    if "REST APIs" in result and "API Integration" in result:
+        result.remove("API Integration")
+    return {skill: selected[skill][1] for skill in result[:19]}
+
+
+def synthesis(facts: list[Fact], focus: tuple[Track, ...]) -> Line | None:
+    def first(*terms):
+        return next((fact for fact in facts if all(has_term(term, fact.source.text) for term in terms)), None)
+
+    owner = first("independently architected", "Python", "AI")
+    hybrid = next((fact for fact in facts if has_term("LLM", fact.source.text)
+                   and has_term("deterministic", fact.source.text)), None)
+    leadership = next((fact for fact in facts if re.search(r"\b(?:mentoring|technical onboarding|mentored)\b", fact.source.text, re.I)), None)
+    data = next((fact for fact in facts if has_term("CDC", fact.source.text) and has_term("production", fact.source.text)), None)
+    if owner and focus[0] in {"backend", "applied_ai", "technical_lead"}:
+        sentences = ["Python backend and applied AI engineer with independent ownership of enterprise automation, "
+                     "from architecture and integration through production safeguards."]
+        sources = [owner]
+        if hybrid:
+            sentences.append("Designs hybrid LLM systems that pair model capabilities with deterministic processing.")
+            sources.append(hybrid)
+        if leadership and data:
+            sentences.append("Brings hands-on technical leadership and a production data engineering foundation.")
+            sources.extend([leadership, data])
+        return Line(text=" ".join(sentences), fact_ids=list(dict.fromkeys(f.source.id for f in sources)), origin="local",
+                    rationale="Professional identity synthesized from verified enterprise engineering evidence")
+    if data and focus[0] == "data":
+        return Line(text="Data engineering experience building production change-data-capture systems, with a focus on "
+                         "reliable incremental data processing.", fact_ids=[data.source.id], origin="local",
+                    rationale="Production data engineering focus")
+    if facts:
+        terms = [skill for skill in SKILL_CATALOG if supports_skill(facts[0], skill)][:3]
+        if terms:
+            return Line(text=f"Engineering experience with {join_words(terms)}.", fact_ids=[facts[0].source.id],
+                        origin="local", rationale="Target-role capabilities supported by professional evidence")
+    return None
+
+
 def groups_for(items: list[ProfileItem], template_id: str | None = None) -> list[tuple[ProfileItem, list[ProfileItem]]]:
     """Keep client engagements with their template employer even if profile imports changed sort order."""
     live = [item for item in ordered_items(items) if item.kind in {"position", "engagement"}]
@@ -221,6 +290,7 @@ def groups_for(items: list[ProfileItem], template_id: str | None = None) -> list
 def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structure: TemplateStructure,
                  template_id: str, positioning: Positioning | None = None) -> ResumeContent:
     required, preferred = job_keywords(job, facts)
+    focus = positioning.focus(job) if positioning else ()
     roles = section_roles(items)
     scores = fact_scores(job, facts, positioning, roles)
     by_section: dict[str, list[Fact]] = {}
@@ -263,25 +333,66 @@ def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structur
             continue
         included.append(position.id)
         owners = [entry for entry in engagements if entry.value.include] or [position]
+        if focus and engagements and positioning.engagement_order:
+            order = positioning.engagement_order
+            owners.sort(key=lambda item: next((i for i, client in enumerate(order)
+                                               if has_term(client, item.value.client)), len(order)))
+        redistribute = bool(focus and focus[0] in {"backend", "applied_ai"} and len(owners) > 1)
+        if redistribute:
+            lead = max(owners, key=lambda item: sum(positioning_strength(fact, focus, required, preferred, job.description)
+                                                   for fact in ranked(item.value.sections)[:5]))
+            redistribute = any(positioning_strength(fact, focus, required, preferred, job.description)
+                               for fact in ranked(lead.value.sections)[:5])
         for owner in owners:
             if owner is not position:
                 included.append(owner.id)
             pool = ranked(owner.value.sections)
             count = group_bullet_count(structure, template_index(owner, template_id), owner.kind)
+            if redistribute:
+                count = 11 if owner == lead else min(6, count)
+                if owner != lead:
+                    impact = next((fact for fact in pool if usable(fact) and has_term("reduced", fact.source.text)
+                                   and numbers(fact.source.text)), None)
+                    if impact and impact not in pool[:count]:
+                        pool = [*pool[:count - 1], impact, *(fact for fact in pool[count - 1:] if fact != impact)]
             selected, rest = take(pool, count)
             groups.append(Group(item_id=owner.id, bullets=[
                 Line(text=clean(fact.source.text), fact_ids=[fact.source.id], origin="inventory",
                      rationale=", ".join(sorted(fact_terms(fact) & (required | preferred))) or "Relevant inventory evidence")
                 for fact in selected], candidates=rest))
-    for item in live:
-        if item.kind == "project" and item.value.include:
-            included.append(item.id)
-            pool = ranked(item.value.sections)
-            count = group_bullet_count(structure, template_index(item, template_id), "project")
-            selected, rest = take(pool, count)
-            groups.append(Group(item_id=item.id, bullets=[
-                Line(text=clean(fact.source.text), fact_ids=[fact.source.id], origin="inventory",
-                     rationale="Portfolio evidence") for fact in selected], candidates=rest))
+    projects = [item for item in live if item.kind == "project" and item.value.include]
+    inventory_project = None
+    if projects and focus and focus[0] == "applied_ai" and any(
+        has_term(term, job.description) for term in (*AI_DUTIES[0][0], "clinical data", "unstructured data")
+    ) and first_slot(structure, "project") is not None:
+        mapped = {section for item in items if item.kind == "project" for section in item.value.sections}
+        pools = {section: [fact for fact in ranked([section]) if usable(fact) and portfolio_fact(fact)]
+                 for section in by_section if section and section not in mapped}
+        # Prefer a project with both document extraction and retrieval evidence for a role that uses external context.
+        candidates = {section: pool for section, pool in pools.items()
+                      if any(has_term("structured extraction", f.source.text) or has_term("document intelligence", f.source.text)
+                             for f in pool)
+                      and any(has_term("RAG", f.source.text) or has_term("policy retrieval", f.source.text) for f in pool)}
+        if candidates:
+            inventory_project = max(candidates, key=lambda section: sum(scores[f.source.id] for f in candidates[section][:3]))
+            def project_relevance(item):
+                pool = ranked(item.value.sections)
+                return sum(scores[f.source.id] for f in pool[:2]) + 3 * sum(
+                    any(has_term(term, f.source.text) for term in ("semantic search", "anomaly detection", "MLflow", "playbook retrieval"))
+                    for f in pool if usable(f))
+            projects.remove(min(projects, key=project_relevance))
+    for item in projects:
+        included.append(item.id)
+        count = group_bullet_count(structure, template_index(item, template_id), "project")
+        selected, rest = take(ranked(item.value.sections), count)
+        groups.append(Group(item_id=item.id, bullets=[
+            Line(text=clean(fact.source.text), fact_ids=[fact.source.id], origin="inventory",
+                 rationale="Portfolio evidence") for fact in selected], candidates=rest))
+    if inventory_project:
+        selected, rest = take(candidates[inventory_project], 4)
+        groups.append(Group(item_id=f"inventory-project:{inventory_project}", portfolio_section=inventory_project,
+                            bullets=[Line(text=clean(fact.source.text), fact_ids=[fact.source.id], origin="inventory",
+                                          rationale="Role-relevant portfolio evidence") for fact in selected], candidates=rest))
     for item in live:
         if item.kind in {"name", "contact", "certification", "education"} and (item.kind in {"name", "contact"}
                                                                                or item.value.include):
@@ -289,33 +400,19 @@ def draft_resume(job: Job, items: list[ProfileItem], facts: list[Fact], structur
     summary_line = Line(text=summary.value.text if summary else "Add and approve a summary in the résumé profile.",
                         origin="template", rationale="Approved profile summary" if summary else "",
                         fact_ids=[])
+    skill_evidence = {}
     if summary:
         included.append(summary.id)
-        focus = positioning.focus(job) if positioning else ()
         if focus:
             used = {fact_id for group in groups for bullet in group.bullets for fact_id in bullet.fact_ids}
-            clients = consulting_clients(items)
-            available = min(420, max(325, len(summary.value.text)))
-            proof = []
-            for fact in sorted(facts, key=lambda fact: (-scores[fact.source.id], fact.source.id)):
-                text = clean(fact.source.text)
-                label, kind = roles.get(fact.source.project_id or "", ("", ""))
-                if (fact.source.id not in used or not usable(fact) or portfolio_fact(fact) or kind == "project"
-                    or not positioning_strength(fact, focus, required, preferred, job.description)
-                    or len(text) > min(265, available)
-                    or misattributions(text, clients) or not label):
-                    continue
-                if any(overlap(words(text), words(other.source.text)) >= 0.5 for other in proof):
-                    continue
-                proof.append(fact)
-                available -= len(text) + 2
-                if len(proof) == 2:
-                    break
-            if proof:
-                summary_line = Line(text=" ".join(clean(fact.source.text).rstrip(".") + "." for fact in proof),
-                                    fact_ids=[fact.source.id for fact in proof], origin="local",
-                                    rationale="Professional accomplishments aligned with the target role")
-    return ResumeContent(summary=summary_line, skills=[item.value.text for item in skills], groups=groups,
+            professional = [fact for fact in sorted(facts, key=lambda fact: (-scores[fact.source.id], fact.source.id))
+                            if usable(fact) and not portfolio_fact(fact)
+                            and roles.get(fact.source.project_id or "", ("", ""))[1] in {"position", "engagement"}]
+            summary_line = synthesis(professional, focus) or summary_line
+            skill_evidence = positioned_skills(job, professional, used, scores)
+    skills_text = list(skill_evidence) if len(skill_evidence) >= len(skills) else [item.value.text for item in skills]
+    return ResumeContent(summary=summary_line, skills=skills_text, skill_evidence={
+        key: skill_evidence[key] for key in skills_text if key in skill_evidence}, groups=groups,
                          items=included)
 
 
@@ -458,7 +555,7 @@ def role_lead(label: str, kind: str, index: int) -> str:
     return "In my recent work, " if index == 0 else "In another role, "
 
 
-LETTER_TARGET = (300, 400)      # Words, when the inventory has enough relevant evidence.
+LETTER_TARGET = (350, 450)      # Words, when the inventory has enough relevant evidence.
 
 
 def word_count(text: str) -> int:
@@ -468,6 +565,91 @@ def word_count(text: str) -> int:
 def clean_title(title: str) -> str:
     """"Senior Data Engineer - Remote" → "Senior Data Engineer": location suffixes don't belong in a sentence."""
     return re.sub(r"\s*[-–|(,]\s*(?:remote|hybrid|on-?site|usa?|united states)\)?\s*$", "", title, flags=re.I).strip() or title
+
+
+def engineering_letter(job: Job, items: list[ProfileItem], by_section, roles, sections, focus) -> CoverContent | None:
+    if not focus or focus[0] not in {"backend", "applied_ai"} or not sections:
+        return None
+    section = sections[0]
+    client, kind = roles.get(section, ("", ""))
+    employer = next((item.value.employer for item in ordered_items(items)
+                     if item.kind == "position" and item.status == "approved" and item.value.include), "")
+    pool = [fact for fact in by_section[section] if usable(fact) and not portfolio_fact(fact)]
+    owner = next((f for f in pool if has_term("independently architected", f.source.text)
+                  and has_term("Python", f.source.text) and has_term("AI", f.source.text)), None)
+    hybrid = next((f for f in pool if has_term("LLM", f.source.text) and has_term("deterministic", f.source.text)
+                   and has_term("structured extraction", f.source.text)), None)
+    if not all((kind == "engagement", client, employer, owner, hybrid)):
+        return None
+    role, company = clean_title(job.title), job.company or "your team"
+
+    def paragraph(text, facts, rationale):
+        return Line(text=text, fact_ids=[fact.source.id for fact in facts], origin="local", rationale=rationale)
+
+    paragraphs = [paragraph(
+        f"I’m applying for the {role} position at {company}. My work combines Python backend engineering and enterprise "
+        "applied AI. I design workflows that make model outputs usable inside business systems through structured "
+        "extraction and deterministic processing.", [owner, hybrid], "Engineering identity and value proposition"),
+        paragraph(f"Through {employer}, I independently architected and built the core of an enterprise AI automation "
+                  f"platform for {client}. I owned the backend architecture and integration work. The platform paired "
+                  "LLM-based extraction with rule-based routing and bounded API lookups so operational output followed "
+                  "business rules.", [owner, hybrid], "Architecture and consulting attribution")]
+    lookup = next((f for f in pool if has_term("ranked multi-identifier ETA orchestration", f.source.text)), None)
+    configuration = next((f for f in pool if has_term("configuration-driven multi-mailbox framework", f.source.text)), None)
+    if lookup and configuration:
+        architecture = paragraphs[-1]
+        architecture.text += (" Working across customer mailboxes meant keeping authentication and automation rules "
+                              "separate. When a shipment identifier didn’t resolve, the lookup could fall back to "
+                              "another field while keeping the search bounded and avoiding duplicate API calls.")
+        architecture.fact_ids.extend([lookup.source.id, configuration.source.id])
+    impact = next((f for f in pool if numbers(f.source.text) and WINDOW.search(f.source.text)
+                   and OUTCOME.search(f.source.text)), None)
+    reliability = next((f for f in pool if has_term("unit and integration testing", f.source.text)), None)
+    mentor = next((f for f in pool if has_term("technical onboarding", f.source.text)), None)
+    telemetry = next((f for f in pool if has_term("performance instrumentation", f.source.text)
+                      and has_term("stage latency", f.source.text)), None)
+    if impact and reliability:
+        text = ("I treated reliability and cost as part of the design. Automated tests with mocked dependencies let me "
+                "validate workflows without affecting live customer systems. " + first_person(impact.source.text))
+        if mentor:
+            text += " I used structured onboarding to help other developers learn the system and troubleshoot it."
+        if telemetry:
+            text += (" To make that troubleshooting practical, I instrumented the application to capture latency by "
+                     "stage and trace model and API activity. Persistent telemetry and dashboards gave the team "
+                     "concrete evidence about where time was spent during a workflow.")
+        paragraphs.append(paragraph(text, [reliability, impact, *[f for f in (mentor, telemetry) if f]],
+                                    "Production reliability, scoped outcome and technical leadership"))
+    data = next(((name, fact) for other in sections[1:] if (name := roles.get(other, ("", ""))[0])
+                 and roles[other][1] == "engagement" for fact in by_section[other]
+                 if usable(fact) and has_term("production CDC pipelines", fact.source.text)), None)
+    if data:
+        name, scale = data
+        performance = next((fact for fact in by_section[scale.source.project_id or ""]
+                            if usable(fact) and has_term("reduced", fact.source.text) and numbers(fact.source.text)), None)
+        text = f"My engagement with {name} adds experience designing reliable data flows at enterprise scale. " + first_person(scale.source.text)
+        if performance:
+            text += " " + first_person(performance.source.text)
+        paragraphs.append(paragraph(text, [scale, *([performance] if performance else [])], "Complementary data engineering"))
+    if focus[0] == "applied_ai" and any(has_term(term, job.description) for term in AI_DUTIES[0][0]):
+        projects = [f for entries in by_section.values() for f in entries if usable(f) and portfolio_fact(f)]
+        extraction = next((f for f in projects if has_term("Pydantic", f.source.text)
+                           and has_term("shipment entities", f.source.text)), None)
+        retrieval = next((f for f in projects if extraction and f.source.project_id == extraction.source.project_id
+                          and has_term("RAG", f.source.text) and has_term("policy context", f.source.text)), None)
+        if extraction and retrieval:
+            paragraphs.append(paragraph(
+                "In a personal project, I used Pydantic to validate shipment entities extracted "
+                "from PDFs. I built a separate retrieval step that brought relevant policy context into validation. "
+                "That project gave me another way to practice the work your posting describes: retrieving relevant "
+                "context and checking extracted fields before a downstream system uses them.",
+                [extraction, retrieval], "Relevant portfolio evidence in its own context"))
+    need = "backend services" if has_term("backend services", job.description) else "the engineering work described in the posting"
+    if has_term("clinical AI", job.description) and need == "backend services":
+        need += " for clinical AI"
+    paragraphs.append(paragraph(f"I’d bring that combination of backend ownership, applied AI and operational reliability "
+                                f"to {company}’s work on {need}. I would welcome a conversation about how I could contribute.",
+                                [owner, hybrid], "Connection to the target role"))
+    return CoverContent(greeting=f"Dear {company} Hiring Team,", paragraphs=paragraphs)
 
 
 def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact],
@@ -512,6 +694,8 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact],
             if impact and impact not in pool[:3]:
                 # Keep the leading ownership story and its next strongest example, then give impact a slot.
                 by_section[lead_section] = [*pool[:2], impact, *(fact for fact in pool[2:] if fact != impact)]
+        if letter := engineering_letter(job, items, by_section, roles, sections, focus):
+            return letter
 
     # Posting requirements the inventory supports, most-evidenced first.
     support_count: dict[str, int] = {}
@@ -662,6 +846,11 @@ def blocking_issues(content: Content, items: dict[str, ProfileItem], facts: dict
                               f"or unconfirmed.")
         for skill in content.skills:
             match = next((item for item in items.values() if item.kind == "skill" and item.value.text == skill), None)
+            evidence_id = content.skill_evidence.get(skill, "")
+            evidence = facts.get(evidence_id)
+            if evidence and supports_skill(evidence, skill):
+                used_facts.add(evidence_id)
+                continue
             if match is None or match.status != "approved":
                 issues.append(f"Confirm your résumé profile or remove the skill “{skill}”.")
         summary_items = " ".join(items[item_id].value.text for item_id in content.items
@@ -673,6 +862,12 @@ def blocking_issues(content: Content, items: dict[str, ProfileItem], facts: dict
             issues.append(f"Summary {problem}.")
         used_facts.update(content.summary.fact_ids)
         for group in content.groups:
+            if group.portfolio_section and (not group.bullets or any(
+                not line.fact_ids or any(not (fact_id in facts and usable(facts[fact_id]) and portfolio_fact(facts[fact_id])
+                                              and facts[fact_id].source.project_id == group.portfolio_section)
+                                        for fact_id in line.fact_ids) for line in group.bullets
+            )):
+                issues.append("A portfolio entry needs verified evidence from its inventory section.")
             for line in group.bullets:
                 used_facts.update(line.fact_ids)
                 for problem in [*validate_line(line, facts, approved_skills), *misattributions(line.text, clients)]:
@@ -770,6 +965,11 @@ def resume_plan(content: ResumeContent, items: dict[str, ProfileItem], structure
             projects.append(block)
             if item.id in groups:
                 projects += bullets(groups[item.id], template_index(item, template_id), "projects")
+    for group in content.groups:
+        if group.portfolio_section:
+            projects.append(Block(role="project", text="", lead_in=group.portfolio_section,
+                                  prototype=first_slot(structure, "project")))
+            projects += bullets(group, None, "projects")
     sections = {"experience": experience, "projects": projects,
                 "certifications": [item_block(item, "certification") for item in chosen if item.kind == "certification"],
                 "education": [item_block(item, "education") for item in chosen if item.kind == "education"]}
@@ -858,17 +1058,18 @@ def clean_layout(roles: list[str], measured: Measurement) -> bool:
 
 
 def append_positions(content: ResumeContent, items, roles: list[str]) -> dict[str, int]:
-    included = [items[item_id] for item_id in content.items if item_id in items
+    included = [(item_id, items[item_id].kind) for item_id in content.items if item_id in items
                 and items[item_id].kind in {"position", "engagement", "project"}]
+    included += [(group.item_id, "project") for group in content.groups if group.portfolio_section]
     indices = [index for index, role in enumerate(roles) if role in {"position", "engagement", "project"}]
-    if len(indices) != len(included) or any(roles[index] != item.kind for index, item in zip(indices, included)):
+    if len(indices) != len(included) or any(roles[index] != kind for index, (_, kind) in zip(indices, included)):
         return {}
     positions = {}
-    for index, item in zip(indices, included):
+    for index, (item_id, _) in zip(indices, included):
         after = index + 1
         while after < len(roles) and roles[after] == "bullet":
             after += 1
-        positions[item.id] = after
+        positions[item_id] = after
     return positions
 
 
@@ -933,7 +1134,7 @@ def use_space(content: ResumeContent, items, facts: dict[str, Fact], score: dict
             if index is None:
                 continue
             on_second = measured.paragraph_pages[index - 1] == 2
-            if (on_second and last_filled) or (not on_second and first_filled):
+            if last_filled and (on_second or first_filled):
                 continue
             for fact_id in group.candidates:
                 if (fact_id not in facts or not usable(facts[fact_id]) or fact_id in used

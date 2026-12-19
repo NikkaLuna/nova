@@ -74,7 +74,9 @@ def positioned(instructions: str, guidance) -> str:
     if not guidance:
         return instructions
     return (f"{instructions} Job-specific emphasis, only where the cited facts support it: {' '.join(guidance)} "
-            "Build the summary or opening narrative around the supplied priority facts. Connect their engineering "
+            "Synthesize a concise professional identity and avoid repeating résumé bullets verbatim. Give each "
+            "letter paragraph a distinct purpose and avoid repetitive transitions. Build the summary or opening "
+            "narrative around the supplied priority facts. Connect their engineering "
             "decisions, ownership and outcomes to the employer's work. Prefer professional evidence over equally "
             "relevant portfolio work. State only verified scope and "
             "preserve the distinction between investigated, planned, validated and delivered work. Keep metrics "
@@ -96,7 +98,7 @@ LETTER_INSTRUCTIONS = (
     "technologies, credentials, metrics, years of experience, ownership or scope the facts do not state; mention a "
     "posting requirement only as the employer's need unless a fact supports it. Preserve the seniority, leadership "
     "and accomplishments the facts state; never downplay or inflate them. Synthesize rather than restate résumé "
-    "bullets word for word. Professional, specific and natural, no clichés or filler. Aim for 300 to 400 words when "
+    "bullets word for word. Professional, specific and natural, no clichés or filler. Aim for 350 to 450 words when "
     "the facts support it; write less rather than pad."
 )
 
@@ -197,7 +199,9 @@ class OpenAIDrafting:
         payload = json.dumps({"posting": {"title": job.title, "company": job.company,
                                           "excerpt": job.description[:POSTING_LIMIT]},
                               "summary": {"current": content.summary.text, "approved_skills": content.skills,
-                                          "priority_fact_ids": sorted(priority)},
+                                          "priority_fact_ids": sorted(priority), "evidence": [
+                                              {"id": fact_id, "text": facts[fact_id].source.text}
+                                              for fact_id in sorted(priority) if fact_id in facts]},
                               "groups": groups}, ensure_ascii=False)
         proposals = self._call(payload, positioned(TAILOR_INSTRUCTIONS, guidance))
         updated = content.model_copy(deep=True)
@@ -205,7 +209,7 @@ class OpenAIDrafting:
         taken: set[str] = set()
         for proposal in proposals:
             if proposal.target == "summary":
-                every = {fact_id for _, pool in pools.values() for fact_id in pool}
+                every = {fact_id for _, pool in pools.values() for fact_id in pool} | (priority & facts.keys())
                 candidate = Line(id=updated.summary.id, text=proposal.text.strip() or updated.summary.text,
                                  fact_ids=proposal.fact_ids, rationale=proposal.rationale, origin="openai")
                 problems = [] if set(proposal.fact_ids) <= every else ["cites facts outside its request"]
@@ -282,7 +286,8 @@ class OpenAIDrafting:
         priority = [fact_id for fact_id in local.paragraphs[1].fact_ids if
                     fact_id in facts and roles.get(facts[fact_id].source.project_id or "", ("", ""))[1]
                     in {"position", "engagement"}][:1] if guidance and len(local.paragraphs) > 2 else []
-        offered = list(dict.fromkeys([*priority, *(fact_id for fact_id in ranked if fact_id in facts)]))[:LETTER_FACTS]
+        outline = [fact_id for line in local.paragraphs for fact_id in line.fact_ids if fact_id in facts] if guidance else []
+        offered = list(dict.fromkeys([*priority, *outline, *(fact_id for fact_id in ranked if fact_id in facts)]))[:LETTER_FACTS]
         placeholders: dict[str, str] = {}
         entries = []
         for fact_id in offered:
@@ -330,6 +335,10 @@ class OpenAIDrafting:
         evidence = [line for line in paragraphs if line.fact_ids]
         if priority and not any(priority[0] in line.fact_ids for line in paragraphs[:2]):
             return local, ["Kept Nova's own letter because the draft omitted the leading professional example."]
+        if guidance and sum(len(line.text.split()) for line in local.paragraphs) >= 350 and not (
+            350 <= sum(len(line.text.split()) for line in paragraphs) <= 450
+        ):
+            return local, ["Kept Nova's own letter because the proposed letter missed the supported length target."]
         if len(paragraphs) < 3 or not evidence:
             return local, ["Kept Nova's own letter because the OpenAI draft was incomplete."]
         letter = local.model_copy(update={"paragraphs": paragraphs})

@@ -6,7 +6,11 @@ Nova serves the local dashboard, sample and manual jobs, screening, save/dismiss
 
 **Professional positioning.** Settings accepts an optional local profile for focus areas and salary targets. When enabled, Nova prioritizes verified professional accomplishments in résumé bullets, builds the summary from job-relevant evidence, and leads the cover letter with a relevant professional example. The expanded interview preparation requirements are deferred in DEVELOPMENT_PLAN.md. See README.md for the one-time import.
 
+The writing refinement synthesizes a professional summary, selects skills with verified professional evidence, and reallocates backend and AI résumé bullets toward the most relevant engagement. An optional newest-first engagement order is stored in the local positioning profile. The local letter can connect architecture, reliability and measured outcomes in distinct paragraphs.
+
 Verified December 19 through the live local application with a temporary database, the real Cohere Health posting and inventory, and the original Word master. The résumé measured two pages and the cover letter one in Microsoft Word. The positioning and letter regression checks passed.
+
+The bounded follow-up restored the résumé's page-two bottom gap from 124 pt to 46 pt and included the verified document intelligence project. The Cohere cover letter is 357 words on one page with a 72 pt bottom gap. The required document regression gate is in TESTING.md.
 
 Add Job and Edit posting support on-demand URL analysis with editable extracted fields and a compatibility preview. Greenhouse, Lever and Ashby use public posting APIs. Permitted pages can fall back to JobPosting metadata or readable HTML.
 

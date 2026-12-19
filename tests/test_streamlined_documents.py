@@ -494,6 +494,32 @@ def test_word_verified_wrong_page_count_blocks_one_click_export(tmp_path):
         assert not view.exported and view.download_revision is None
 
 
+def test_spare_page_two_uses_candidate_from_section_ending_on_full_page_one(monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.inventory import Fact
+    from backend.tailoring import Group, Line, ResumeContent, use_space
+    from backend.word_pages import Measurement
+
+    source = facts()[4]
+    extra = Fact(source=source, synthetic=False, status="approved", version=1)
+    content = ResumeContent(summary=Line(text="Synthetic profile"), skills=[], items=["position"], groups=[
+        Group(item_id="position", bullets=[Line(text="Built Python APIs.", fact_ids=["shown"])],
+              candidates=[source.id])])
+    original = SimpleNamespace(roles=["position", "bullet", "heading", "bullet"])
+    expanded = SimpleNamespace(roles=["position", "bullet", "bullet", "heading", "bullet"])
+    before = Measurement(pages=2, paragraph_pages=[1, 1, 2, 2], first_page_whitespace_pt=46, fill=.90,
+                         bottom_whitespace_pt=95, renderer="Fixture")
+    after = Measurement(pages=2, paragraph_pages=[1, 1, 2, 2, 2], first_page_whitespace_pt=46, fill=.98,
+                        bottom_whitespace_pt=50, renderer="Fixture")
+    monkeypatch.setattr("backend.tailoring.render", lambda *_: (b"fixture", expanded, None, None))
+    rendered, measured, _ = use_space(content, {"position": SimpleNamespace(kind="position")}, {source.id: extra},
+                                      {"shown": 10, source.id: 8}, None, "fixture", b"fixture",
+                                      SimpleNamespace(measure=lambda _: after), before, original, [])
+    assert measured.bottom_whitespace_pt == 50
+    assert [line.fact_ids for line in rendered.groups[0].bullets] == [["shown"], [source.id]]
+
+
 def test_space_available_on_page_one_can_be_used_without_hurting_page_two():
     from backend.tailoring import space_improved
     from backend.word_pages import Measurement

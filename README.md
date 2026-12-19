@@ -135,7 +135,7 @@ Templates and generated files are stored in `%LOCALAPPDATA%\Nova\phase1-demo-doc
 
 ### Professional positioning
 
-Open **Settings → Professional positioning** to enable job-specific emphasis and edit your general salary targets. If you have a Nova positioning JSON file, choose **Import and save positioning JSON** once. Role-specific salary targets go in that file. Nova saves the settings with this installation and uses them for matching and for new résumés and cover letters. Use **Regenerate** on existing drafts. Your evidence remains in **Professional Experience**, and discovery title preferences remain in **Settings → Discovery**.
+Open **Settings → Professional positioning** to enable job-specific emphasis and edit your general salary targets. If you have a Nova positioning JSON file, choose **Import and save positioning JSON** once. The file can include role-specific salary targets and `engagement_order`, an optional newest-first list of confirmed client names or distinctive name fragments. Nova uses the profile for matching and new résumés and cover letters. Use **Regenerate** on existing drafts. Your evidence remains in **Professional Experience**, and discovery title preferences remain in **Settings → Discovery**.
 
 ## See how your search is going (Phase 6)
 Open **Analytics** to see your real records only; sample jobs are excluded. Filter by dates, job family, source and score band.

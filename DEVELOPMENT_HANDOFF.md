@@ -17,6 +17,18 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 
 ## Session log
 
+### 2026-12-19 · Codex · Bounded document regression correction
+
+- Restored spare verified engagement candidates and let the existing bounded fitter try a group ending on a full first page when page two is still sparse. Relevant verified document intelligence and retrieval work can replace a lower-priority project using the existing Word project and bullet styles. Added specific architecture, operational reliability and portfolio evidence to the local letter, and aligned the optional AI draft with the same length target.
+- One Cohere review run used the real inventory, original master and temporary Nova API. Word verified two résumé pages with 46 pt bottom whitespace on both, 19 skills and 24 bullets. The 357-word, one-page letter has 72 pt at the bottom. One cover-only export retry corrected a wording check; the résumé was generated once. Both exports were visually reviewed. No paid API calls or owner database edits were made.
+- Ten focused tests passed. TESTING.md and AGENTS.md now require the document-generation acceptance gate for future changes.
+
+### 2026-12-19 · Codex · Cohere editorial refinement
+
+- Refined the local document draft and existing optional model instructions after the owner's editorial review. The résumé synthesizes the profile from cited achievements, verifies each inventory-derived skill, and uses role relevance and an optional per-installation engagement order for client sections. The local letter ties architectural decisions, reliability work, scoped outcomes and complementary data experience to the target role.
+- The owner's optional chronology setting is supplied in a private positioning JSON. Word layouts, pagination logic and the interview implementation were left unchanged. Six focused positioning tests passed.
+- Regenerated the real Cohere posting through the running app with a temporary database and the verified original master. Visually reviewed both résumé pages and the one-page letter in Microsoft Word. The résumé has 19 supported skills and 11 Swift and six Quantix bullets, in that order. Its revised content leaves 124 pt at the bottom of page two. No layout optimization or paid provider calls were part of this pass.
+
 ### 2026-12-19 · Codex · Cohere positioning review
 
 - Reviewed Nova's Cohere Health AI Engineer II output against the real inventory and original Word master through the running application with a temporary database. The first pass gave too little weight to comparable model grounding and cost-control work when the posting and inventory used different language. The local letter could also present an unmapped portfolio project as another employment role.

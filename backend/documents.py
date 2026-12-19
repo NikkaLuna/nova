@@ -478,6 +478,7 @@ class Documents:
         used = set()
         if isinstance(content, ResumeContent):
             used |= set(content.summary.fact_ids)
+            used |= {content.skill_evidence[skill] for skill in content.skills if skill in content.skill_evidence}
             for group in content.groups:
                 used |= {fact_id for line in group.bullets for fact_id in line.fact_ids}
                 used |= set(group.candidates)
@@ -507,6 +508,8 @@ class Documents:
             "needs_attention" if download or any(not self._page_issue(issue) for issue in issues) else "draft")
         labels = {item_id: items[item_id].value.text for item_id in (content.items if isinstance(content, ResumeContent)
                                                                       else []) if item_id in items}
+        if isinstance(content, ResumeContent):
+            labels.update({group.item_id: group.portfolio_section for group in content.groups if group.portfolio_section})
         return DocumentView(id=document_id, job_id=document["job_id"], kind=document["kind"],
                             template_id=document["template_id"], revision=revision["revision"], origin=revision["origin"],
                             content=content.model_dump(), page_check=page_check,
@@ -729,6 +732,7 @@ class Documents:
         if isinstance(content, ResumeContent):
             used = {fact_id for group in content.groups for line in group.bullets for fact_id in line.fact_ids} \
                 | set(content.summary.fact_ids)
+            used |= {content.skill_evidence[skill] for skill in content.skills if skill in content.skill_evidence}
         else:
             used = {fact_id for line in content.paragraphs for fact_id in line.fact_ids}
         with self.store.connect(write=True) as db:

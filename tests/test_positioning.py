@@ -84,10 +84,14 @@ def test_positioning_changes_exported_bullets_summary_and_letter_with_no_ai(tmp_
                    source_evidence="Synthetic validation log", measurement_scope="Fixture validation window"),
         FactSource(id="DATA", project_id=section, kind="responsibility", skills=["SQL", "data pipelines"],
                    text="Owned SQL data pipelines and reconciled warehouse records.", source_evidence="Synthetic work log"),
+        FactSource(id="PORT-1", project_id="Fixture document intelligence", original_kind="Portfolio",
+                   text="Built a document intelligence workflow with structured extraction.", source_evidence="Fixture project"),
+        FactSource(id="PORT-2", project_id="Fixture document intelligence", original_kind="Portfolio",
+                   text="Implemented RAG to retrieve relevant policy context.", source_evidence="Fixture project"),
     ]
     Inventory(store).ingest(examples)
     ai = store.add(job_input(title="Applied AI Engineer",
-                             description="Build LangChain APIs. Design LangChain APIs for grounded enterprise workflows."))
+                             description="Build LangChain APIs. Design LangChain APIs for grounded enterprise workflows that retrieve external context."))
     data = store.add(job_input(title="Data Platform Engineer", description="Maintain SQL data pipelines and SQL warehouses."))
     original = docs.generate(ai.id, "resume")
     with store.connect(write=True) as db:
@@ -98,9 +102,13 @@ def test_positioning_changes_exported_bullets_summary_and_letter_with_no_ai(tmp_
     assert resume.status == letter.status == "ready", (resume.issues, letter.issues)
     assert original.content["summary"]["fact_ids"] == []
     assert resume.content["summary"]["fact_ids"][0] == "ARCH"
-    assert "Independently architected" in resume.content["summary"]["text"]
+    assert "Independently architected" not in resume.content["summary"]["text"]
+    assert "engineering" in resume.content["summary"]["text"].lower()
     assert other.content["summary"]["fact_ids"][0] == "DATA"
     assert "ARCH" not in other.content["summary"]["fact_ids"]
+    selected = [group for group in resume.content["groups"] if group["portfolio_section"]]
+    assert [group["portfolio_section"] for group in selected] == ["Fixture document intelligence"]
+    assert all(not group["portfolio_section"] for group in other.content["groups"])
     harbor = next(group for group in resume.content["groups"] if any("ARCH" in line["fact_ids"] for line in group["bullets"]))
     assert harbor["bullets"][0]["fact_ids"] == ["ARCH"]
     lead = letter.content["paragraphs"][1]
