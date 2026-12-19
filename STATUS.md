@@ -83,7 +83,13 @@ Phase 3:
 - The running résumé-generation API used an isolated database, the actual Cohere Health posting, the original 45-paragraph master and the same 24 evidence bullets and seven skills in both versions. Word measured 104 pt of total bottom whitespace on page two at the checkpoint and 38 pt after optimization. Page one measured 45 pt in both. Both pages of the new export were visually checked using the PDF rendered by Word.
 - Word also verified exactly two pages for Python Backend Engineer, Data Platform Engineer and Enterprise Integration Engineer test postings. Some of those documents retained 71 pt at the bottom of page two after the bounded search.
 
+Cover-letter fix (stabilization, Dec 18):
+- `python -m pytest -q` passed 155 tests (3 new in tests/test_cover_letters.py).
+- The UnitedHealth Group letter, regenerated in an isolated copy of a verified backup and measured in real Word: 309 words, one page, 78% full, clients named as consulting engagements.
+- Not run: the Edge suite (no frontend change) and a live OpenAI letter.
+
 ## Limitations
+- Locally drafted letters reuse inventory wording, so they can echo résumé bullets. Opt-in OpenAI drafting is instructed to synthesize instead.
 
 - Space may remain when the remaining relevant evidence cannot fit without a broken page or a third page, or when the measurement limit is reached.
 

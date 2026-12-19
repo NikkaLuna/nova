@@ -258,9 +258,11 @@ def test_local_cover_letter_reads_as_connected_prose_and_is_signed(tmp_path):
     paragraphs = [line["text"] for line in letter.content["paragraphs"]]
     assert letter.content["greeting"] == "Dear Fixture Health Hiring Team,"
     assert paragraphs[0].startswith("I am writing to apply for the Applied AI Engineer position at Fixture Health.")
-    assert paragraphs[1].startswith("At Harbor Demo, I ") and " I also " in paragraphs[1]
+    # Harbor Demo is a consulting client in the fixture profile, so it is never presented as an employer.
+    assert paragraphs[1].startswith("As a consultant supporting Harbor Demo, I ") and " I also " in paragraphs[1]
+    assert not any(text.startswith("At Harbor Demo") for text in paragraphs)
     assert all(" i " not in text for text in paragraphs)
-    assert paragraphs[-1].startswith("I would welcome the chance")
+    assert "I would welcome the opportunity" in paragraphs[-1]
     assert [entry["text"] for entry in letter.preview[-2:]] == ["Sincerely,", "Taylor Sample"]
     from backend.word_template import load
     path, _ = docs.export_file(letter.id)
@@ -283,17 +285,18 @@ def test_openai_writes_a_full_letter_with_placeholders_and_falls_back_safely(tmp
 
     def good(kwargs):
         facts = json.loads(kwargs["input"])["facts"]
-        harbor = next(fact["employer_or_client"] for fact in facts if fact["id"] == "H-1")
+        harbor = next(fact["organization"] for fact in facts if fact["id"] == "H-1")
+        assert next(fact["relationship"] for fact in facts if fact["id"] == "H-1") == "consulting client"
         return [("I am applying for the Applied AI Engineer role at Fixture Health because my recent work matches "
                  "its focus on Python and LangChain.", ["H-1", "H-2"]),
-                (f"At {harbor}, I built Python APIs that synced 12 fictional warehouses, then wrote LangChain workflows "
+                (f"As a consultant supporting {harbor}, I built Python APIs that synced 12 fictional warehouses, then wrote LangChain workflows "
                  "that automated synthetic documents end to end.", ["H-1", "H-2"]),
                 ("I would value a conversation about how this experience could help your team.", [])]
     client = FakeClient(letter_reply(good))
     docs.drafter = OpenAIDrafting(docs.drafter.budget, client_factory=lambda: client)
     letter = docs.generate(job.id, "cover_letter")
     assert letter.origin == "openai" and letter.status == "ready"
-    assert letter.content["paragraphs"][1]["text"].startswith("At Harbor Demo, I built Python APIs")
+    assert letter.content["paragraphs"][1]["text"].startswith("As a consultant supporting Harbor Demo, I built Python APIs")
     request = client.calls[0]["input"]
     assert "Harbor Demo" not in request and "{{A}}" in request and "TAYLOR" not in request and PORTFOLIO not in request
     assert "OpenAI wrote the letter" in letter.content["notes"][0]
@@ -306,7 +309,20 @@ def test_openai_writes_a_full_letter_with_placeholders_and_falls_back_safely(tmp
     fallback = docs.regenerate(letter.id)
     assert fallback.origin == "local" and fallback.status == "ready"
     assert "Kept Nova's own letter" in fallback.content["notes"][0]
-    assert fallback.content["paragraphs"][1]["text"].startswith("At Harbor Demo, I ")
+    assert fallback.content["paragraphs"][1]["text"].startswith("As a consultant supporting Harbor Demo, I ")
+
+    def employed(kwargs):
+        facts = json.loads(kwargs["input"])["facts"]
+        harbor = next(fact["organization"] for fact in facts if fact["id"] == "H-1")
+        return [("I am applying for the Applied AI Engineer role at Fixture Health.", []),
+                (f"At {harbor}, I built Python APIs that synced 12 fictional warehouses.", ["H-1"]),
+                (f"As a consultant supporting {harbor}, I wrote LangChain workflows for synthetic documents.", ["H-2"]),
+                ("Thank you for considering my application.", [])]
+    docs.drafter = OpenAIDrafting(docs.drafter.budget, client_factory=lambda: FakeClient(letter_reply(employed)))
+    attributed = docs.regenerate(letter.id)
+    texts = [line["text"] for line in attributed.content["paragraphs"]]
+    assert not any("At Harbor Demo" in text for text in texts) and len(texts) == 3
+    assert any("presents consulting client Harbor Demo as an employer" in note for note in attributed.content["notes"])
 
     def bad_middle(_kwargs):
         return [("I am applying for the Applied AI Engineer role at Fixture Health.", []),

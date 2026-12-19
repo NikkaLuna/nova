@@ -61,6 +61,7 @@ class CoverContent(BaseModel):
     paragraphs: list[Line]
     closing: str = "Sincerely,"
     notes: list[str] = Field(default_factory=list)
+    layout: int = Field(default=2, ge=0, le=5)    # Index into word_template.LETTER_LAYOUTS, chosen by the page check.
 
 
 Content = ResumeContent | CoverContent
@@ -282,11 +283,6 @@ def ranked_facts(job: Job, facts: list[Fact]) -> list[Fact]:
                   key=lambda fact: (-scores[fact.source.id], fact.source.id))
 
 
-def section_labels(items: list[ProfileItem]) -> dict[str, str]:
-    """Inventory section → the employer, client or project name the owner confirmed in the profile."""
-    return {section: label for section, (label, _) in section_roles(items).items()}
-
-
 def section_roles(items: list[ProfileItem]) -> dict[str, tuple[str, str]]:
     """Inventory section → (display name, profile kind) for confirmed, included positions, engagements and projects."""
     roles: dict[str, tuple[str, str]] = {}
@@ -317,20 +313,87 @@ def first_person(text: str) -> str:
     return sentence
 
 
+DISPLAY = {"sql": "SQL", "azure": "Azure", "apis": "APIs", "etl": "ETL", "aws": "AWS", "gcp": "GCP", "ci/cd": "CI/CD",
+           "fastapi": "FastAPI", "postgresql": "PostgreSQL", "typescript": "TypeScript", "javascript": "JavaScript",
+           "langchain": "LangChain", "ai workflows": "AI workflows", "ai agents": "AI agents", "python": "Python",
+           "java": "Java", "react": "React", "kafka": "Kafka", "spark": "Spark", "snowflake": "Snowflake",
+           "airflow": "Airflow", "docker": "Docker", "kubernetes": "Kubernetes", "redis": "Redis", "django": "Django",
+           "flask": "Flask", "terraform": "Terraform", "salesforce": "Salesforce"}
+
+
 def display_term(term: str, items: list[ProfileItem], facts: list[Fact]) -> str:
     for text in [*(item.value.text for item in items if item.kind == "skill"),
                  *(skill for fact in facts for skill in fact.source.skills)]:
-        if text.lower() == term:
+        if text.lower() == term and text != text.lower():
             return text
-    return term
+    return DISPLAY.get(term, term)
 
 
 def join_words(words: list[str]) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
+# Employment attribution. A consulting client is never presented as the owner's employer.
+EMPLOYMENT_CUES = re.compile(
+    r"\b(?:at|joined|join|employed (?:at|by)|worked (?:at|for)|working (?:at|for)|work (?:at|for)|while at|"
+    r"time at|role at|roles at|tenure at|position at|career at|employer,?|as an? [\w/ -]{0,40}? (?:at|for)|"
+    r"(?:engineer|developer|consultant|lead|manager|analyst) (?:at|for|with))\s+(?:the\s+)?$", re.I)
+CONSULTING_CONTEXT = re.compile(r"consult|engagement|client|on behalf of|supporting", re.I)
+
+
+def consulting_clients(items) -> list[str]:
+    """Client names from confirmed engagements, including short forms such as "Swift" for "Swift Transportation"."""
+    names = []
+    for item in items:
+        if item.kind == "engagement" and item.status != "rejected" and item.value.client:
+            client = item.value.client.split("(")[0].strip(" -–·|&,")
+            names.append(client)
+    return sorted(set(names), key=len, reverse=True)
+
+
+def misattributions(text: str, clients: list[str]) -> list[str]:
+    """Phrases that present a consulting client as the owner's employer, such as "At Quantix, I built…"."""
+    found = []
+    for client in clients:
+        for match in re.finditer(rf"(?<!\w){re.escape(client)}(?!\w)", text, re.I):
+            before = text[max(0, match.start() - 60):match.start()]
+            cue = EMPLOYMENT_CUES.search(before)
+            if cue and not CONSULTING_CONTEXT.search(before[:cue.start()][-40:] + cue.group(0)):
+                found.append(f"presents consulting client {client} as an employer (“{cue.group(0).strip()} {client}”)")
+    return found
+
+
+def role_lead(label: str, kind: str, index: int) -> str:
+    """How a paragraph introduces where the work happened. Clients are named as consulting engagements."""
+    if kind == "engagement":
+        return f"As a consultant supporting {label}, " if index % 2 == 0 else \
+            f"During a consulting engagement with {label}, "
+    if kind == "project":
+        return f"In my {label} project, "
+    if kind == "position":
+        return f"At {label}, "
+    return "In my recent work, " if index == 0 else "In another role, "
+
+
+LETTER_TARGET = (300, 400)      # Words, when the inventory has enough relevant evidence.
+
+
+def word_count(text: str) -> int:
+    return len(text.split())
+
+
+def clean_title(title: str) -> str:
+    """"Senior Data Engineer - Remote" → "Senior Data Engineer": location suffixes don't belong in a sentence."""
+    return re.sub(r"\s*[-–|(,]\s*(?:remote|hybrid|on-?site|usa?|united states)\)?\s*$", "", title, flags=re.I).strip() or title
+
+
 def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) -> CoverContent:
-    """A complete letter in connected prose, built only from confirmed profile details and inventory facts."""
+    """A complete letter in connected prose, built only from confirmed profile details and inventory facts.
+
+    Shape: a role-specific opening, two or three evidence paragraphs (one per engagement, position or project),
+    a paragraph on further supported skills, and a closing. Facts are added strongest first until the letter
+    reaches about 300–400 words, so a thin inventory gives a shorter letter rather than filler.
+    """
     required, preferred = job_keywords(job, facts)
     roles = section_roles(items)
     scores = fact_scores(job, facts)
@@ -338,47 +401,94 @@ def draft_cover_letter(job: Job, items: list[ProfileItem], facts: list[Fact]) ->
     for fact in ranked_facts(job, facts):
         by_section.setdefault(fact.source.project_id or "", []).append(fact)
     title = words(job.title)
+    role = clean_title(job.title)
+    company = job.company or "your team"
 
     # Lead with the roles that best fit: their strongest evidence, plus a bonus when the role itself matches the title.
     def section_score(section: str) -> float:
         best = sum(scores[fact.source.id] for fact in by_section[section][:3])
         return best + 6 * len(words(section) & title)
-    sections = sorted(by_section, key=lambda section: (-section_score(section), section))[:2]
-    chosen = {section: by_section[section][:2] for section in sections}
-    used = [fact for section in sections for fact in chosen[section]]
-    # Posting requirements the inventory supports, most-evidenced first: the shown examples, then any other fact.
+    sections = sorted(by_section, key=lambda section: (-section_score(section), section))[:3]
+
+    # Posting requirements the inventory supports, most-evidenced first.
     support_count: dict[str, int] = {}
     for fact in facts:
         for term in fact_terms(fact) & required:
             support_count[term] = support_count.get(term, 0) + 1
-    shown_terms = {term for fact in used for term in fact_terms(fact)}
     matched = []
-    for term in sorted(support_count, key=lambda value: (value not in shown_terms, -support_count[value], value)):
+    for term in sorted(support_count, key=lambda value: (-support_count[value], value)):
         if not any(mentions(term, other) or mentions(other, term) for other in matched):
             matched.append(term)
-    matched = matched[:3]
-    opening = f"I am writing to apply for the {job.title} position at {job.company}."
-    support = []
-    if matched:
-        shown = [display_term(term, items, facts) for term in matched]
-        opening += f" The role's focus on {join_words(shown)} matches the work I have been doing."
-        support = list(dict.fromkeys([*(fact.source.id for fact in used if fact_terms(fact) & set(matched)),
-                                      *(next(fact.source.id for fact in facts if term in fact_terms(fact))
-                                        for term in matched)]))
-    paragraphs = [Line(text=opening, fact_ids=support, origin="local", rationale="Posting title and matching evidence")]
-    for index, section in enumerate(sections):
+    shown = [display_term(term, items, facts) for term in matched[:3]]
+    position = next((item for item in ordered_items(items) if item.kind == "position" and item.status == "approved"
+                     and item.value.include and item.value.employer), None)
+
+    opening = f"I am writing to apply for the {role} position at {company}."
+    support: list[str] = []
+    if shown:
+        opening += f" Your emphasis on {join_words(shown)} lines up closely with my recent work"
+        consulting = any(kind == "engagement" for _, kind in roles.values())
+        if position and consulting:
+            opening += (f" as a {position.value.title} at {position.value.employer}, where I deliver consulting "
+                        "engagements for enterprise clients." if position.value.title else
+                        f" at {position.value.employer}, where I deliver consulting engagements for enterprise clients.")
+        else:
+            opening += "."
+        support = [next(fact.source.id for fact in facts if term in fact_terms(fact)) for term in matched[:3]]
+    paragraphs = [Line(text=opening, fact_ids=list(dict.fromkeys(support)), origin="local",
+                       rationale="Posting title and matching evidence")]
+
+    closing = (f"I am confident this background would translate well to the {role} position, and I would welcome the "
+               f"opportunity to discuss it with the {company} team. Thank you for your time and consideration.")
+    frame = word_count(opening) + word_count(closing)
+    budget = LETTER_TARGET[1] - frame - 45        # Room for the connecting sentences.
+    enough = LETTER_TARGET[0] - frame
+    chosen: dict[str, list[Fact]] = {section: [] for section in sections}
+    total = 0
+    # Round-robin, strongest first: each section's first fact, then second, then third, within the word budget.
+    for depth in range(3):
+        for section in sections:
+            pool = by_section[section]
+            if depth < len(pool) and (depth == 0 or total < enough):
+                fact = pool[depth]
+                size = word_count(fact.source.text) + 3
+                if total + size > budget and total:
+                    continue
+                chosen[section].append(fact)
+                total += size
+    named = set(matched[:3])        # Posting terms already named, so the letter does not repeat itself.
+    for index, section in enumerate(section for section in sections if chosen[section]):
         sentences = [first_person(fact.source.text) for fact in chosen[section]]
         label, kind = roles.get(section, ("", ""))
-        lead = (f"In my {label} project, " if kind == "project" else f"At {label}, ") if label else \
-            ("In my recent work, " if index == 0 else "In another role, ")
+        lead = role_lead(label, kind, index) if label else role_lead("", "", index)
         first = sentences[0]
-        body = [lead + first] if first.startswith("I ") else [f"{lead.rstrip(', ')} offers a good example. {first}"]
-        for position, sentence in enumerate(sentences[1:]):
-            body.append(f"I also {sentence[2:]}" if position == 0 and sentence.startswith("I ") else sentence)
+        body = [lead + first if first.startswith("I ") else
+                f"{lead.rstrip(', ')}, my work included the following. {first}"]
+        for position_index, sentence in enumerate(sentences[1:]):
+            connector = "I also" if position_index == 0 else "In addition, I"
+            body.append(f"{connector} {sentence[2:]}" if sentence.startswith("I ") else sentence)
+        # Tie the paragraph back to the posting, using only posting terms these facts support.
+        relevant = [term for term in matched if term not in named
+                    and any(term in fact_terms(fact) for fact in chosen[section])][:3]
+        if len(relevant) > 1:         # A single leftover term reads as filler.
+            named.update(relevant)
+            names = join_words([display_term(term, items, facts) for term in relevant])
+            body.append([f"That work speaks directly to this role's focus on {names}.",
+                         f"I would bring the same hands-on experience with {names} to {company}.",
+                         f"It also draws on {names}, which this posting mentions."][index % 3])
         paragraphs.append(Line(text=" ".join(body), fact_ids=[fact.source.id for fact in chosen[section]],
                                origin="local", rationale="Most relevant inventory evidence"))
-    paragraphs.append(Line(text=f"I would welcome the chance to discuss how this experience could help {job.company}. "
-                                "Thank you for your time and consideration.", origin="local", rationale="Closing"))
+
+    # Other topics from the posting that the inventory supports. One leftover term alone would only be filler.
+    shown_text = " ".join(line.text for line in paragraphs).lower()
+    extra = [term for term in matched if not mentions(term, shown_text)][:4]
+    if len(extra) > 1:
+        evidence = [next(fact.source.id for fact in facts if term in fact_terms(fact)) for term in extra]
+        names = join_words([display_term(term, items, facts) for term in extra])
+        paragraphs.append(Line(text=f"My background also includes {names}, which this posting mentions as well.",
+                               fact_ids=list(dict.fromkeys(evidence)), origin="local",
+                               rationale="Further posting requirements the inventory supports"))
+    paragraphs.append(Line(text=closing, origin="local", rationale="Closing"))
     return CoverContent(greeting=f"Dear {job.company} Hiring Team," if job.company else "Dear Hiring Team,",
                         paragraphs=paragraphs)
 
@@ -413,6 +523,7 @@ def blocking_issues(content: Content, items: dict[str, ProfileItem], facts: dict
                     job: Job) -> list[str]:
     issues = []
     approved_skills = [item.value.text for item in items.values() if item.kind == "skill" and item.status == "approved"]
+    clients = consulting_clients(items.values())
     used_facts = set()
     if isinstance(content, ResumeContent):
         for item_id in content.items:
@@ -431,11 +542,13 @@ def blocking_issues(content: Content, items: dict[str, ProfileItem], facts: dict
         for problem in validate_line(content.summary, facts, approved_skills, allowed_text=summary_items,
                                      requires_facts=False):
             issues.append(f"Summary {problem}.")
+        for problem in misattributions(content.summary.text, clients):
+            issues.append(f"Summary {problem}.")
         used_facts.update(content.summary.fact_ids)
         for group in content.groups:
             for line in group.bullets:
                 used_facts.update(line.fact_ids)
-                for problem in validate_line(line, facts, approved_skills):
+                for problem in [*validate_line(line, facts, approved_skills), *misattributions(line.text, clients)]:
                     issues.append(f"Bullet “{line.text[:60]}” {problem}.")
     else:
         context = " ".join([job.title, job.company, *(
@@ -443,6 +556,8 @@ def blocking_issues(content: Content, items: dict[str, ProfileItem], facts: dict
             for value in (item.value.client, item.value.employer, item.value.title, item.value.text))])
         for line in content.paragraphs:
             used_facts.update(line.fact_ids)
+            for problem in misattributions(line.text, clients):
+                issues.append(f"Paragraph “{line.text[:60]}” {problem}.")
             for problem in validate_line(line, facts, approved_skills, allowed_text=context,
                                          requires_facts=line.origin not in {"local"} and line.fact_ids != []):
                 issues.append(f"Paragraph “{line.text[:60]}” {problem}.")
@@ -866,7 +981,7 @@ def render_cover(content: CoverContent, items: dict[str, ProfileItem], structure
                           segments=[segment.model_dump() for segment in contact.value.segments])
     body = [today, content.greeting, *(line.text for line in content.paragraphs), content.closing,
             name.value.text.title() if name.value.text.isupper() else name.value.text]
-    output = render_letter(data, structure, name_block, contact_block, body)
+    output = render_letter(data, structure, name_block, contact_block, body, layout=content.layout)
     allowed = {visible_text(name_block), visible_text(contact_block), *(normalize(text) for text in body)}
     links = {link.url: link.text for link in contact.value.segments if link.url}
     return output, allowed, links

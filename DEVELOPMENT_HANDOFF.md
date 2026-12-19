@@ -12,6 +12,21 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 
 ## Session log
 
+### 2026-12-18 · Claude Code · Cover-letter attribution, length and layout (targeted fix)
+**Cause:** the profile already stored Swift Transportation and Quantix as client engagements, but the local drafter wrote "At {client}, I…", and the OpenAI request labelled every organization `employer_or_client`. Two tests expected that wording.
+
+**Changed**
+- `tailoring.py`: consultant wording, the `misattributions()` check in `blocking_issues()` (letters, résumé summary and bullets), a fuller letter structure, and correct casing for terms such as SQL and Azure.
+- `openai_drafting.py`: each organization carries its relationship; 300–400 words; misattributed lines are rejected.
+- `word_template.py` and `documents.py`: six spacing steps, chosen by Word measurement.
+- No schema, template, inventory or profile change.
+
+**Validation:** 155 pytest. The UnitedHealth Group letter was regenerated from a verified backup in a scratch folder (since deleted), not in the live database. Result: 309 words, one page, 78% full.
+
+**Owner step:** restart Nova and click Regenerate on the UnitedHealth Group letter. The existing Cognizant letter has the same wording problem and will be flagged too. Exported files are never changed.
+
+**Open:** a live OpenAI-written letter has not been tested.
+
 ### 2026-12-18 · Claude Code · Roadmap complete, stabilization begins
 The owner provisionally approved Phase 6 and closed the core roadmap. DEVELOPMENT_PLAN.md, STATUS.md and RELEASE_NOTES.md now describe the stabilization period, the preserved checkpoints and the outstanding manual checks. This was a documentation-only commit on `phase-6-release`, with no code changes and no tests run.
 

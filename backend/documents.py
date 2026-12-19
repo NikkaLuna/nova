@@ -26,7 +26,7 @@ from .screening import Result
 from .store import Store, Job, timestamp
 from .tailoring import (Content, CoverContent, PageCheck, ResumeContent, ats_report, blocking_issues, checked_at,
                         draft_cover_letter, draft_resume, fit_resume, ranked_facts, render, render_cover, resume_plan,
-                        section_labels)
+                        consulting_clients, section_roles)
 from .word_pages import Renderer, RendererUnavailable
 from .word_template import TemplateStructure, analyze, check_export, visible_text
 
@@ -387,10 +387,10 @@ class Documents:
         if drafting["enabled"]:
             try:
                 if isinstance(content, ResumeContent):
-                    content, notes = self.drafter.tailor(content, job, facts, skills)
+                    content, notes = self.drafter.tailor(content, job, facts, skills, consulting_clients(items))
                 else:
                     ranked = [fact.source.id for fact in ranked_facts(job, list(facts.values()))]
-                    content, notes = self.drafter.write_letter(job, facts, ranked, section_labels(items), skills, content)
+                    content, notes = self.drafter.write_letter(job, facts, ranked, section_roles(items), skills, content)
                 origin = "openai" if any(line.origin == "openai" for line in (
                     [content.summary, *(line for group in content.groups for line in group.bullets)]
                     if isinstance(content, ResumeContent) else content.paragraphs)) else "local"
@@ -601,7 +601,7 @@ class Documents:
         if isinstance(content, ResumeContent):
             fitted, page_check = fit_resume(content, items, facts, job, template.structure, template.id, data, self.renderer)
         else:
-            fitted, page_check = content, self._measure_letter(document_id, content)
+            fitted, page_check = self._fit_letter(document_id, content)
         ats = ats_report(fitted, job, facts, items, template.structure)
         with self.store.connect(write=True) as db:
             current = self._latest(db, document_id)
@@ -617,6 +617,41 @@ class Documents:
             db.execute("UPDATE document_revisions SET page_check = ?, ats = ? WHERE id = ?",
                        (page_check.model_dump_json(), json.dumps(ats), current["id"]))
             return self._view(db, document_id)
+
+    LETTER_FILL = (0.75, 0.88)    # Target share of the page's usable height.
+
+    def _fit_letter(self, document_id: str, content: CoverContent) -> tuple[CoverContent, PageCheck]:
+        """Choose the most generous spacing that keeps the letter on one page and near 75–85% of it.
+
+        Starts from the content's spacing step and moves one step at a time, measuring each in Word (at most a few
+        measurements). Without Word the letter keeps its default step.
+        """
+        best, best_check = content, self._measure_letter(document_id, content)
+        if best_check.status == "unverified":
+            return best, best_check
+        tried = {content.layout: best_check}
+        step = -1 if best_check.status == "overflow" else 1 if (best_check.fill or 1) < self.LETTER_FILL[0] else 0
+        layout = content.layout
+        while step:
+            layout += step
+            if not 0 <= layout <= 5 or layout in tried:
+                break
+            candidate = content.model_copy(update={"layout": layout})
+            check = tried[layout] = self._measure_letter(document_id, candidate)
+            if step < 0:
+                best, best_check = candidate, check
+                if check.status != "overflow":
+                    break
+            elif check.status == "overflow" or (check.fill or 0) > self.LETTER_FILL[1]:
+                break
+            else:
+                best, best_check = candidate, check
+                if (check.fill or 0) >= self.LETTER_FILL[0]:
+                    break
+        if best_check.status == "verified" and (best_check.fill or 0) < self.LETTER_FILL[0]:
+            best_check.notes.append(f"The letter fills about {round(100 * (best_check.fill or 0))}% of the page at "
+                                    "the most generous readable spacing. Add relevant inventory facts for a fuller letter.")
+        return best, best_check
 
     def _measure_letter(self, document_id: str, content: CoverContent) -> PageCheck:
         if self.renderer is None or not self.renderer.available():

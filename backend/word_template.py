@@ -403,8 +403,19 @@ def render_resume(data: bytes, structure: TemplateStructure, plan: ResumePlan) -
     return Rendered(data=buffer.getvalue(), roles=roles, simplified=simplified)
 
 
-def render_letter(data: bytes, structure: TemplateStructure, name: Block, contact: Block, body: list[str]) -> bytes:
-    """A one-page letter on the template's letterhead, using the summary paragraph's formatting for text."""
+# Letter spacing steps, tightest first: (space after each paragraph in points, line spacing as a multiple).
+# Fonts, sizes, margins and the letterhead always come from the template; only the spacing between and within
+# paragraphs changes, so a short or long letter can sit balanced on one page.
+LETTER_LAYOUTS = [(4, 1.0), (6, 1.05), (8, 1.1), (10, 1.15), (12, 1.2), (14, 1.25)]
+
+
+def render_letter(data: bytes, structure: TemplateStructure, name: Block, contact: Block, body: list[str],
+                  layout: int | None = None) -> bytes:
+    """A one-page letter on the template's letterhead, using the summary paragraph's formatting for text.
+
+    body is [date, greeting, paragraph…, closing, name]. With a layout, body paragraphs get that spacing, the date
+    and the sign-off get extra room, and the line spacing becomes a multiple instead of the template's exact height.
+    """
     resume = render_resume(data, structure, ResumePlan(name=name, contact=contact, summary=Block(
         role="summary", text=body[0] if body else " ", prototype=next(
             slot.index for slot in structure.slots if slot.role == "summary")), skills=[], sections={}))
@@ -417,6 +428,7 @@ def render_letter(data: bytes, structure: TemplateStructure, name: Block, contac
         if paragraph not in header:
             body_element.remove(paragraph)
     anchor = body_element.find(qn("w:sectPr"))
+    added = []
     for text in body:
         element = deepcopy(prototype)
         fill(document, element, Block(role="summary", text=text))
@@ -424,6 +436,19 @@ def render_letter(data: bytes, structure: TemplateStructure, name: Block, contac
             anchor.addprevious(element)
         else:
             body_element.append(element)
+        added.append(element)
+    if layout is not None and added:
+        from docx.shared import Pt
+        from docx.text.paragraph import Paragraph
+        after, line = LETTER_LAYOUTS[max(0, min(layout, len(LETTER_LAYOUTS) - 1))]
+        last = len(added) - 1
+        for index, element in enumerate(added):
+            spacing = Paragraph(element, document).paragraph_format
+            spacing.line_spacing = line
+            spacing.space_before = Pt(after * 1.5) if index == 0 else Pt(after) if index == last - 1 else Pt(0)
+            spacing.space_after = Pt(0) if index in (last - 1, last) else Pt(after * 1.5) if index == 0 else Pt(after)
+            if index == last:
+                spacing.space_before = Pt(after * 2)     # Room to sign above the typed name.
     buffer = io.BytesIO()
     document.save(buffer)
     return buffer.getvalue()
