@@ -88,7 +88,12 @@ Cover-letter fix (stabilization, Dec 18):
 - The UnitedHealth Group letter, regenerated in an isolated copy of a verified backup and measured in real Word: 309 words, one page, 78% full, clients named as consulting engagements.
 - Not run: the Edge suite (no frontend change) and a live OpenAI letter.
 
+Cover-letter formatting (Dec 18, evening):
+- The GitLab letter, regenerated in an isolated copy of a verified backup and measured in real Word: same text, 12 pt, 1.15 line spacing, one page, 87% full.
+- Backend tests: 154 passed, 1 failed (the Analytics date bug under Limitations, not related to letters).
+
 ## Limitations
+- **Known bug, not fixed:** Analytics compares UTC timestamps with Central dates. After 6 PM Central (7 PM during daylight time), postings first seen that evening are missing from the default range until the next day, as are résumés, letters, prep sheets and TheirStack credits recorded then. No data is lost. `test_analytics_counts_match_raw_records` fails during those hours.
 - Locally drafted letters reuse inventory wording, so they can echo résumé bullets. Opt-in OpenAI drafting is instructed to synthesize instead.
 
 - Space may remain when the remaining relevant evidence cannot fit without a broken page or a third page, or when the measurement limit is reached.

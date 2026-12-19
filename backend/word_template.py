@@ -403,18 +403,21 @@ def render_resume(data: bytes, structure: TemplateStructure, plan: ResumePlan) -
     return Rendered(data=buffer.getvalue(), roles=roles, simplified=simplified)
 
 
-# Letter spacing steps, tightest first: (space after each paragraph in points, line spacing as a multiple).
-# Fonts, sizes, margins and the letterhead always come from the template; only the spacing between and within
-# paragraphs changes, so a short or long letter can sit balanced on one page.
-LETTER_LAYOUTS = [(4, 1.0), (6, 1.05), (8, 1.1), (10, 1.15), (12, 1.2), (14, 1.25)]
+# Letter layout steps, tightest first: (body font size, line spacing as a multiple, space after paragraphs in points).
+# Letters start at LETTER_DEFAULT and grow to fill the page; the steps below it exist only for letters that would
+# otherwise run onto a second page. The font family and the letterhead always come from the template.
+LETTER_LAYOUTS = [(10.5, 1.0, 5), (11, 1.05, 6), (11.5, 1.1, 6), (11.5, 1.15, 8), (11.5, 1.15, 10), (12, 1.15, 10),
+                  (12, 1.15, 12), (12, 1.15, 14), (12, 1.15, 16)]
+LETTER_DEFAULT = 3
+LETTER_MARGINS = (0.6, 0.5)     # Inches: top and bottom, left and right.
 
 
 def render_letter(data: bytes, structure: TemplateStructure, name: Block, contact: Block, body: list[str],
                   layout: int | None = None) -> bytes:
     """A one-page letter on the template's letterhead, using the summary paragraph's formatting for text.
 
-    body is [date, greeting, paragraph…, closing, name]. With a layout, body paragraphs get that spacing, the date
-    and the sign-off get extra room, and the line spacing becomes a multiple instead of the template's exact height.
+    body is [date, greeting, paragraph…, closing, name]. With a layout, the page gets the letter margins, body
+    paragraphs get that font size and spacing, and the date and the sign-off get extra room.
     """
     resume = render_resume(data, structure, ResumePlan(name=name, contact=contact, summary=Block(
         role="summary", text=body[0] if body else " ", prototype=next(
@@ -438,12 +441,18 @@ def render_letter(data: bytes, structure: TemplateStructure, name: Block, contac
             body_element.append(element)
         added.append(element)
     if layout is not None and added:
-        from docx.shared import Pt
+        from docx.shared import Inches, Pt
         from docx.text.paragraph import Paragraph
-        after, line = LETTER_LAYOUTS[max(0, min(layout, len(LETTER_LAYOUTS) - 1))]
+        size, line, after = LETTER_LAYOUTS[max(0, min(layout, len(LETTER_LAYOUTS) - 1))]
+        for section in document.sections:
+            section.top_margin = section.bottom_margin = Inches(LETTER_MARGINS[0])
+            section.left_margin = section.right_margin = Inches(LETTER_MARGINS[1])
         last = len(added) - 1
         for index, element in enumerate(added):
-            spacing = Paragraph(element, document).paragraph_format
+            paragraph = Paragraph(element, document)
+            for run in paragraph.runs:
+                run.font.size = Pt(size)
+            spacing = paragraph.paragraph_format
             spacing.line_spacing = line
             spacing.space_before = Pt(after * 1.5) if index == 0 else Pt(after) if index == last - 1 else Pt(0)
             spacing.space_after = Pt(0) if index in (last - 1, last) else Pt(after * 1.5) if index == 0 else Pt(after)

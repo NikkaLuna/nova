@@ -19,7 +19,8 @@ from .inventory import Fact, usable, withheld
 from .profile import ProfileItem
 from .store import Job
 from .word_pages import Measurement, Renderer, RendererUnavailable
-from .word_template import (SEPARATOR, SKILLS_LABEL, Block, ResumePlan, TemplateStructure, apply_spacing, keep_blocks,
+from .word_template import (LETTER_DEFAULT, LETTER_LAYOUTS, SEPARATOR, SKILLS_LABEL, Block, ResumePlan,
+                            TemplateStructure, apply_spacing, keep_blocks,
                             render_letter, render_resume, visible_text)
 
 
@@ -61,7 +62,8 @@ class CoverContent(BaseModel):
     paragraphs: list[Line]
     closing: str = "Sincerely,"
     notes: list[str] = Field(default_factory=list)
-    layout: int = Field(default=2, ge=0, le=5)    # Index into word_template.LETTER_LAYOUTS, chosen by the page check.
+    # Index into word_template.LETTER_LAYOUTS, chosen by the page check.
+    layout: int = Field(default=LETTER_DEFAULT, ge=0, le=len(LETTER_LAYOUTS) - 1)
 
 
 Content = ResumeContent | CoverContent

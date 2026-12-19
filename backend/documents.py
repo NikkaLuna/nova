@@ -28,7 +28,7 @@ from .tailoring import (Content, CoverContent, PageCheck, ResumeContent, ats_rep
                         draft_cover_letter, draft_resume, fit_resume, ranked_facts, render, render_cover, resume_plan,
                         consulting_clients, section_roles)
 from .word_pages import Renderer, RendererUnavailable
-from .word_template import TemplateStructure, analyze, check_export, visible_text
+from .word_template import LETTER_LAYOUTS, TemplateStructure, analyze, check_export, visible_text
 
 
 MAX_TEMPLATE_BYTES = 10_000_000
@@ -618,13 +618,13 @@ class Documents:
                        (page_check.model_dump_json(), json.dumps(ats), current["id"]))
             return self._view(db, document_id)
 
-    LETTER_FILL = (0.75, 0.88)    # Target share of the page's usable height.
+    LETTER_FILL = (0.85, 0.90)    # Target share of the page's usable height.
 
     def _fit_letter(self, document_id: str, content: CoverContent) -> tuple[CoverContent, PageCheck]:
-        """Choose the most generous spacing that keeps the letter on one page and near 75–85% of it.
+        """Choose the layout step that keeps the letter on one page and fills about 85–90% of it.
 
-        Starts from the content's spacing step and moves one step at a time, measuring each in Word (at most a few
-        measurements). Without Word the letter keeps its default step.
+        Starts from the content's step and moves one step at a time, measuring each in Word. A step that lands just
+        past the range wins only if it is closer to it. Without Word the letter keeps its default step.
         """
         best, best_check = content, self._measure_letter(document_id, content)
         if best_check.status == "unverified":
@@ -634,7 +634,7 @@ class Documents:
         layout = content.layout
         while step:
             layout += step
-            if not 0 <= layout <= 5 or layout in tried:
+            if not 0 <= layout < len(LETTER_LAYOUTS) or layout in tried:
                 break
             candidate = content.model_copy(update={"layout": layout})
             check = tried[layout] = self._measure_letter(document_id, candidate)
@@ -642,7 +642,11 @@ class Documents:
                 best, best_check = candidate, check
                 if check.status != "overflow":
                     break
-            elif check.status == "overflow" or (check.fill or 0) > self.LETTER_FILL[1]:
+            elif check.status == "overflow":
+                break
+            elif (check.fill or 0) > self.LETTER_FILL[1]:
+                if check.fill - self.LETTER_FILL[1] < self.LETTER_FILL[0] - (best_check.fill or 0):
+                    best, best_check = candidate, check
                 break
             else:
                 best, best_check = candidate, check

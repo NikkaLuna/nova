@@ -3,7 +3,7 @@ import math
 
 from backend.tailoring import CoverContent, Line, blocking_issues, misattributions
 from backend.word_pages import Measurement
-from backend.word_template import load
+from backend.word_template import LETTER_DEFAULT, load
 from tests.test_streamlined_documents import ready
 from tests.word_fixtures import FakeRenderer
 
@@ -52,10 +52,15 @@ class SpacingRenderer(FakeRenderer):
                            renderer=self.name)
 
 
-def test_spacing_is_chosen_to_fill_most_of_one_page(tmp_path):
-    _, docs, job, _ = ready(tmp_path, renderer=SpacingRenderer(usable=600.0))
+def test_layout_fills_most_of_one_page_with_readable_type(tmp_path):
+    _, docs, job, _ = ready(tmp_path, renderer=SpacingRenderer(usable=560.0))
     roomy = docs.generate(job.id, "cover_letter")
-    assert roomy.page_check["pages"] == 1 and roomy.content["layout"] == 3 and 0.75 <= roomy.page_check["fill"] <= 0.88
+    assert roomy.page_check["pages"] == 1 and 0.85 <= roomy.page_check["fill"] <= 0.90
+    document = load(docs.export_file(roomy.id)[0].read_bytes())
+    section, body = document.sections[0], document.paragraphs[4]
+    assert section.left_margin.inches == section.right_margin.inches == 0.5
+    assert round(section.top_margin.inches, 2) == round(section.bottom_margin.inches, 2) == 0.6
+    assert body.paragraph_format.line_spacing == 1.15 and all(11.5 <= run.font.size.pt <= 12 for run in body.runs)
     _, docs, job, _ = ready(tmp_path / "tight", renderer=SpacingRenderer(usable=420.0))
     tight = docs.generate(job.id, "cover_letter")
-    assert tight.content["layout"] < 2 and tight.page_check["pages"] == 1
+    assert tight.content["layout"] < LETTER_DEFAULT and tight.page_check["pages"] == 1
