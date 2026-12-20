@@ -122,8 +122,9 @@ class Tracking:
                           (row["id"],)).fetchone()
         snapshot = json.loads(row["posting_snapshot"])
         stage = live[-1]["stage"] if live else "saved"
+        canonical = db.execute("SELECT COALESCE(merged_into, id) FROM jobs WHERE id = ?", (row["job_id"],)).fetchone()[0]
         return {
-            "id": row["id"], "job_id": row["job_id"], "title": snapshot.get("title") or "Untitled posting",
+            "id": row["id"], "job_id": canonical, "title": snapshot.get("title") or "Untitled posting",
             "company": snapshot.get("company") or "Company unknown", "url": snapshot.get("url"),
             "created_at": row["created_at"], "updated_at": row["updated_at"], "stage": stage, "label": LABELS[stage],
             "submitted_on": submitted_on, "frozen_score": row["frozen_score"], "contacts": row["contacts"],

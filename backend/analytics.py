@@ -99,11 +99,11 @@ class Analytics:
             for row in db.execute("""SELECT job_id, provider FROM discovery_sources WHERE job_id IS NOT NULL
                     ORDER BY run_id, rowid"""):
                 sources.setdefault(row["job_id"], row["provider"])
-            documents = db.execute("""SELECT d.job_id, d.kind, MIN(r.approved_at) AS exported FROM documents d
-                JOIN document_revisions r ON r.document_id = d.id WHERE r.file_path IS NOT NULL
+            documents = db.execute("""SELECT COALESCE(j.merged_into, d.job_id) AS job_id, d.kind, MIN(r.approved_at) AS exported FROM documents d
+                JOIN jobs j ON j.id = d.job_id JOIN document_revisions r ON r.document_id = d.id WHERE r.file_path IS NOT NULL
                 GROUP BY d.id""").fetchall()
-            preps = db.execute("""SELECT a.job_id, p.created_at FROM interview_prep p
-                JOIN applications a ON a.id = p.application_id""").fetchall()
+            preps = db.execute("""SELECT COALESCE(j.merged_into, a.job_id) AS job_id, p.created_at FROM interview_prep p
+                JOIN applications a ON a.id = p.application_id JOIN jobs j ON j.id = a.job_id""").fetchall()
             usage = db.execute("""SELECT COALESCE(SUM(COALESCE(actual_cents, reserved_cents)), 0) AS cents,
                 SUM(actual_cents IS NULL) AS open, COUNT(*) AS attempts FROM usage
                 WHERE central_day BETWEEN ? AND ?""", (lo, hi)).fetchone()

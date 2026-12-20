@@ -437,7 +437,7 @@ class Discovery:
         jobs, complete = [], True
         for index, (secondary, limit) in enumerate(searches):
             try:
-                exclusions = list(dict.fromkeys([*archived, *sorted(set(seen), reverse=True)]))[:1000]
+                exclusions = sorted(list(dict.fromkeys([*archived, *sorted(set(seen), reverse=True)]))[:1000])
                 page = self.theirstack.search(search_body(config, limit=limit, discovered_after=watermark,
                                                           exclude_ids=exclusions, secondary=secondary))
             except TheirStackError as error:
@@ -470,6 +470,8 @@ class Discovery:
         except RetrievalError:
             return False
         with self.store.connect() as db:
+            if not db.execute("SELECT 1 FROM jobs WHERE archived_at IS NOT NULL LIMIT 1").fetchone():
+                return False
             job_id = self.store.duplicate_in(db, url)
             return bool(job_id and self.store.get(db, job_id).archived_at)
 
@@ -479,9 +481,8 @@ class Discovery:
         evidence = finding.evidence
         stale = freshness.status(evidence.earliest, evidence.latest, now or datetime.now(UTC)) == "stale"
         with self.store.connect(write=True) as db:
-            job_id = self.store.duplicate_in(db, finding.url)
-            if not job_id and employer:
-                job_id = self.store.duplicate_in(db, employer)
+            provider_key = (finding.provider, finding.provider_job_id) if finding.provider_job_id is not None else None
+            job_id = self.store.duplicate_in(db, finding.url, draft=draft, provider_key=provider_key)
             if job_id and self.store.get(db, job_id).archived_at:
                 return None, False
             # A posting known to be older than 48 hours never becomes a new job. Its source row is kept.

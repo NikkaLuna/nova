@@ -43,6 +43,7 @@ TABLES[4] = (*TABLES[3], "discovery_runs", "discovery_sources")
 TABLES[5] = (*TABLES[4], "discovery_boards", "provider_credits")
 TABLES[6] = (*TABLES[5], "applications", "application_events", "reminders", "interview_prep")
 TABLES[7] = TABLES[6]
+TABLES[8] = TABLES[7]
 
 
 class BackupError(RuntimeError):

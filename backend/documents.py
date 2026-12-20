@@ -298,7 +298,7 @@ class Documents:
 
     def summaries(self, job_id: str | None = None) -> list[dict]:
         with self.store.connect() as db:
-            rows = db.execute("""SELECT d.id, d.job_id, d.kind, r.revision, r.approved_at, r.page_check,
+            rows = db.execute("""SELECT d.id, COALESCE(j.merged_into, d.job_id) AS job_id, d.kind, r.revision, r.approved_at, r.page_check,
                        r.file_path IS NOT NULL AS exported,
                        (SELECT MAX(revision) FROM document_revisions WHERE document_id = d.id
                         AND file_path IS NOT NULL) AS download_revision,
@@ -306,8 +306,8 @@ class Documents:
                 FROM documents d JOIN document_revisions r ON r.document_id = d.id
                 JOIN jobs j ON j.id = d.job_id
                 WHERE r.revision = (SELECT MAX(revision) FROM document_revisions WHERE document_id = d.id)
-                AND (? IS NULL OR d.job_id = ?)
-                ORDER BY r.created_at DESC""", (job_id, job_id)).fetchall()
+                AND (? IS NULL OR COALESCE(j.merged_into, d.job_id) = ? OR d.job_id = ?)
+                ORDER BY r.created_at DESC""", (job_id, job_id, job_id)).fetchall()
             return [{**dict(row), "page_check": json.loads(row["page_check"]) if row["page_check"] else None}
                     for row in rows]
 

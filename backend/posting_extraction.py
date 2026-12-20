@@ -186,7 +186,7 @@ def board_data(board: Board, raw: dict) -> dict:
             raise RetrievalError("The board did not return the requested posting.")
         return {"title": raw.get("title"), "company": raw.get("company_name"), "description": plain(raw.get("content")),
                 "location": object_or_empty(raw.get("location")).get("name"), "posted": raw.get("first_published"),
-                "deadline": raw.get("application_deadline")}
+                "deadline": raw.get("application_deadline"), "requisition": raw.get("requisition_id")}
     if board.provider == "Lever":
         if str(raw.get("id")).lower() != board.posting.lower():
             raise RetrievalError("The board did not return the requested posting.")
@@ -268,7 +268,7 @@ def page_data(page, url: str, hosted: bool) -> dict:
             "regions": regions, "employment": " ".join(str(value) for value in sequence(job.get("employmentType"))),
             "industry": job.get("industry"), "posted": job.get("datePosted"),
             "pay": structured_pay(object_or_empty(job.get("baseSalary"))),
-            "canonical": job.get("url"),
+            "canonical": job.get("url"), "requisition": object_or_empty(job.get("identifier")).get("value"),
             "provider": "JobPosting JSON-LD" if job else "Public HTML"}
 
 
@@ -374,7 +374,16 @@ def normalize_job(url: str, data: dict) -> tuple[JobInput, list[str]]:
     details = details_from(description)
     hours = re.search(r"\b(?:full.time|part.time|fixed.term)\s+(?:role|position|employment)\b", description, re.I)
     details.employment_terms = plain(data.get("employment"))[:300] or (hours[0] if hours else "")
-    return JobInput(url=url, title=plain(data.get("title"))[:160], company=plain(data.get("company"))[:160],
+    application = data.get("application_url")
+    if application:
+        try:
+            https_parts(application)
+        except (RetrievalError, TypeError):
+            application = None
+    requisition = data.get("requisition")
+    return JobInput(url=url, application_url=application, posting_location=(location or "; ".join(regions))[:500],
+                    requisition_id=str(requisition)[:160] if type(requisition) in {str, int} else "",
+                    title=plain(data.get("title"))[:160], company=plain(data.get("company"))[:160],
                     description=description, workplace=workplace, texas=texas, employment=employment,
                     industry=industry, sector=sector, employer_maturity=maturity,
                     salary_min=salary[0], salary_max=salary[1], posted_at=date_value(data.get("posted")),
@@ -420,13 +429,17 @@ class PostingExtractor:
                     raise RetrievalError("The posting is unavailable or expired.", error.status) from error
                 raise
             provider = data["provider"]
-            if discovery:
-                if provider != "JobPosting JSON-LD":
-                    raise RetrievalError("This source needs manual review. Nova could not verify an individual posting.")
-                canonical = data.get("canonical")
-                if isinstance(canonical, str) and board_for(canonical):
+            if discovery and provider != "JobPosting JSON-LD":
+                raise RetrievalError("This source needs manual review. Nova could not verify an individual posting.")
+            canonical = data.get("canonical")
+            if isinstance(canonical, str) and board_for(canonical):
+                try:
                     https_parts(canonical)
                     original, warnings, original_provider = self.retrieve(canonical)
+                except RetrievalError:
+                    if discovery:
+                        raise
+                else:
                     if (original.title.casefold() == plain(data.get("title")).casefold()
                         and original.company and original.company.casefold() == plain(data.get("company")).casefold()):
                         indexed, indexed_warnings = normalize_job(url, data)
@@ -434,5 +447,7 @@ class PostingExtractor:
                             indexed.salary_min, indexed.salary_max
                         ) != (original.salary_min, original.salary_max):
                             warnings.append("The index and employer report different salary ranges. The employer range is shown.")
+                        if not discovery:
+                            original = original.model_copy(update={"url": indexed.url, "application_url": original.url})
                         return original, [*warnings, *indexed_warnings], original_provider
         return *normalize_job(url, data), provider

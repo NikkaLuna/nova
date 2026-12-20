@@ -376,7 +376,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
         except RetrievalError as error:
             status = 410 if error.status in {404, 410} else 422
             raise HTTPException(status, str(error)) from error
-        if draft.url and (duplicate := store.duplicate(str(draft.url), omit=editing)) and not duplicate.archived_at:
+        if (duplicate := store.duplicate(omit=editing, draft=draft)) and not duplicate.archived_at:
             raise duplicate_error()
         try:
             draft, note = optional_ai.enrich(draft)

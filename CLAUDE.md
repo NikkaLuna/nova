@@ -10,6 +10,7 @@ Nova is developed alternately with OpenAI Codex and Claude Code. The shared rule
 3. Check `git status` and inspect the code you will touch.
 
 ## Claude-specific notes
+- Each confirmed job opportunity appears once across all sources and manual intake. Deduplicate before evaluation, preserve all associated user data and keep distinct openings separate. Follow the shared deduplication checks in TESTING.md.
 - Nova's internal LLM features use OpenAI. Claude is only a coding assistant here. Never add Anthropic SDKs or swap Nova's provider.
 - Use the existing PowerShell scripts and `.venv`. The commands are:
   - Backend tests: `.\.venv\Scripts\python.exe -m pytest -q`

@@ -9,6 +9,8 @@ Read DISCOVERY.md for sourcing rules and required offline tests.
 
 Changes to document generation must pass the document regression gate in TESTING.md. Report any unavailable Word validation or unmet acceptance target.
 
+**Permanent opportunity identity requirement.** Display each confirmed job opportunity once across discovery and manual intake. Resolve duplicates before model evaluation. Require a specific shared link or employer requisition, or corroborated employer, title, location and posting evidence. Keep distinct requisitions separate and preserve saves, notes, documents and application history. TESTING.md defines the regression checks.
+
 # Shared development workflow
 The owner alternates between OpenAI Codex (this file) and Claude Code (CLAUDE.md). Both follow the same rules and documents. Neither has private instructions that change Nova's behaviour.
 

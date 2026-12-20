@@ -27,6 +27,9 @@ class JobInput(BaseModel, str_strip_whitespace=True):
     title: str = Field(default="", max_length=160)
     company: str = Field(default="", max_length=160)
     url: HttpUrl | None = None
+    application_url: HttpUrl | None = None
+    posting_location: str = Field(default="", max_length=500)
+    requisition_id: str = Field(default="", max_length=160)
     description: str = Field(default="", max_length=30_000)
     workplace: Literal["remote", "hybrid", "onsite", "unknown"] = "unknown"
     texas: Literal["allowed", "excluded", "unknown"] = "unknown"

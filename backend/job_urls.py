@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
-TRACKING = {"gh_src", "lever-source", "source", "ref", "fbclid", "gclid"}
+TRACKING = {"gh_src", "lever-source", "source", "ref", "fbclid", "gclid", "trk", "trackingid", "refid", "li_fat_id"}
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,36 @@ def url_identity(url: str) -> str:
     if board:
         return f"{board.provider}:{board.region}:{board.board.casefold()}:{board.posting.casefold()}"
     parts = urlsplit(url)
-    params = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+    host = parts.hostname or ""
+    path = parts.path.rstrip("/") or "/"
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if host == "linkedin.com" or host.endswith(".linkedin.com"):
+        match = re.fullmatch(r"/jobs/view/(?:[^/]+-)?(\d+)", path)
+        if match:
+            return f"linkedin:{match[1]}"
+    if host == "indeed.com" or host.endswith(".indeed.com"):
+        for key, value in query:
+            if key in {"jk", "vjk"} and re.fullmatch(r"[0-9a-fA-F]{8,64}", value):
+                return f"indeed:{value.lower()}"
+    params = [(key, value) for key, value in query
               if not key.lower().startswith("utm_") and key.lower() not in TRACKING]
-    return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path.rstrip("/") or "/",
-                       urlencode(sorted(params)), ""))
+    scheme = "https" if parts.scheme in {"http", "https"} and parts.port in {None, 80, 443} else parts.scheme
+    authority = host if parts.port in {None, 80, 443} else parts.netloc.lower()
+    return urlunsplit((scheme, authority, path, urlencode(sorted(params)), parts.fragment if parts.fragment.startswith(("/", "!/")) else ""))
+
+
+def posting_identity(url: str) -> str | None:
+    """Recognize a specific link. Generic search and career pages are never job keys."""
+    try:
+        identity = url_identity(url)
+        parts = urlsplit(identity)
+    except ValueError:
+        return None
+    if parts.scheme not in {"https", "http"}:
+        return identity if board_for(url) or parts.scheme in {"linkedin", "indeed"} else None
+    path = parts.path.rstrip("/").casefold()
+    if not parts.query and not parts.fragment and (not path or path.rsplit("/", 1)[-1] in {
+        "careers", "career", "jobs", "job", "search", "view", "apply", "openings", "opportunities", "index.html"
+    }):
+        return None
+    return identity

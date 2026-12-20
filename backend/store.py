@@ -1,17 +1,18 @@
 import os
 import sqlite3
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 from pydantic import BaseModel
 
-from .fixtures import sample_jobs
-from .job_urls import url_identity
 from .backup import create_backup
-from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_phase_five, install_phase_four, install_phase_four_b,
-                         install_phase_three,
+from .fixtures import sample_jobs
+from .job_identity import Identity, conflicts, hard_conflicts, identify, same_job
+from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_job_consolidation,
+                         install_phase_five, install_phase_four, install_phase_four_b, install_phase_three,
                          install_phase_two)
 from .screening import JobInput, Screening, screen
 
@@ -93,6 +94,9 @@ class Store:
                 install_discovery_lifecycle(db)
                 if version:
                     db.execute("INSERT OR IGNORE INTO settings VALUES ('discovery_schedule_since', ?)", (timestamp(),))
+            if version < 8:
+                install_job_consolidation(db)
+                self.consolidate_duplicates(db)
 
     def initialize_phase_one(self, db):
         db.execute("""CREATE TABLE jobs (
@@ -144,7 +148,7 @@ class Store:
             for event in db.execute("SELECT * FROM decisions ORDER BY id"):
                 history.setdefault(event["job_id"], []).append(Decision(**dict(event)))
             jobs = [self.decode(row, history.get(row["id"], []))
-                    for row in db.execute("""SELECT * FROM jobs WHERE ? OR archived_at IS NULL
+                    for row in db.execute("""SELECT * FROM jobs WHERE merged_into IS NULL AND (? OR archived_at IS NULL)
                                             ORDER BY first_seen DESC, id""", (include_archived,))]
             settings = dict(db.execute("SELECT key, value FROM settings").fetchall())
             return jobs, settings
@@ -155,7 +159,7 @@ class Store:
         now = (now or datetime.now(UTC)).astimezone(UTC)
         with self.connect(write=True) as db:
             return db.execute("""UPDATE jobs AS j SET archived_at = ?
-                WHERE j.discovered = 1 AND j.synthetic = 0 AND j.archived_at IS NULL AND j.state != 'saved'
+                WHERE j.discovered = 1 AND j.synthetic = 0 AND j.merged_into IS NULL AND j.archived_at IS NULL AND j.state != 'saved'
                   AND j.first_seen <= ?
                   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.job_id = j.id
                                   AND (d.action IN ('save', 'updated') OR trim(d.note) != ''))
@@ -165,7 +169,7 @@ class Store:
 
     def add(self, job: JobInput) -> Job:
         with self.connect(write=True) as db:
-            if job.url and (existing := self.duplicate_in(db, str(job.url))):
+            if existing := self.duplicate_in(db, draft=job):
                 if not self.get(db, existing).archived_at:
                     raise ValueError("This posting is already in Opportunities.")
                 db.execute("""UPDATE jobs SET snapshot = ?, screening = ?, archived_at = NULL,
@@ -182,7 +186,7 @@ class Store:
             current = self.get(db, job_id)
             if current.synthetic:
                 raise ValueError("Sample postings cannot be edited.")
-            if job.url and self.duplicate_in(db, str(job.url), omit=job_id):
+            if self.duplicate_in(db, draft=job, omit=job_id):
                 raise ValueError("This posting is already in Opportunities.")
             if current.model_dump(include=set(JobInput.model_fields)) == job.model_dump():
                 return current
@@ -198,21 +202,80 @@ class Store:
             self.record(db, job_id, "updated", note)
             return self.get(db, job_id)
 
-    def duplicate(self, url: str, omit: str = "") -> Job | None:
+    def duplicate(self, url: str = "", omit: str = "", *, draft: JobInput | None = None) -> Job | None:
         with self.connect() as db:
-            job_id = self.duplicate_in(db, url, omit=omit)
+            job_id = self.duplicate_in(db, url, omit=omit, draft=draft)
             return self.get(db, job_id) if job_id else None
 
-    def duplicate_in(self, db, url: str, omit: str = "") -> str | None:
-        identity = url_identity(url)
-        for row in db.execute("SELECT id, json_extract(snapshot, '$.url') AS url FROM jobs WHERE id != ?", (omit,)):
-            if row["url"] and url_identity(row["url"]) == identity:
-                return row["id"]
-        for row in db.execute("""SELECT DISTINCT job_id, url, employer_url FROM discovery_sources
-            WHERE job_id IS NOT NULL AND job_id != ? AND availability = 'verified'""", (omit,)):
-            if any(value and url_identity(value) == identity for value in (row["url"], row["employer_url"])):
-                return row["job_id"]
-        return None
+    @staticmethod
+    def posting_identities(db):
+        groups: dict[str, list[Identity]] = {}
+        for row in db.execute("SELECT id, merged_into, snapshot FROM jobs WHERE synthetic = 0 ORDER BY first_seen, id"):
+            groups.setdefault(row["merged_into"] or row["id"], []).append(identify(JobInput.model_validate_json(row["snapshot"])))
+        for row in db.execute("""SELECT DISTINCT job_id, provider, provider_job_id, url, employer_url, snapshot
+                                  FROM discovery_sources WHERE job_id IS NOT NULL AND availability = 'verified'"""):
+            if row["job_id"] not in groups:
+                continue
+            draft = JobInput.model_validate_json(row["snapshot"]) if row["snapshot"] else None
+            identity = identify(draft, (row["url"], row["employer_url"]))
+            if row["provider_job_id"] is not None:
+                identity = replace(identity, links=identity.links | {f"{row['provider']}:{row['provider_job_id']}"})
+            if identity not in groups[row["job_id"]]:
+                groups[row["job_id"]].append(identity)
+        return groups
+
+    def duplicate_in(self, db, url: str = "", omit: str = "", *, draft: JobInput | None = None,
+                     provider_key: tuple[str, int] | None = None) -> str | None:
+        identity = identify(draft, (url,))
+        if provider_key:
+            identity = replace(identity, links=identity.links | {f"{provider_key[0]}:{provider_key[1]}"})
+        if not (identity.links or identity.requisition or identity.body):
+            return None
+        matches, direct = [], []
+        for job_id, known in self.posting_identities(db).items():
+            if job_id == omit or any(hard_conflicts(identity, other) for other in known):
+                continue
+            if any(identity.links & other.links for other in known):
+                direct.append(job_id)
+            elif not any(conflicts(identity, other) for other in known) and any(same_job(identity, other) for other in known):
+                matches.append(job_id)
+        confirmed = direct or matches
+        return confirmed[0] if len(confirmed) == 1 else None
+
+    def consolidate_duplicates(self, db):
+        identities = self.posting_identities(db)
+        confirmed = []
+        for job_id, known in identities.items():
+            candidates = [group for group in confirmed if
+                          not any(conflicts(left, right) for member in group for left in identities[member] for right in known)
+                          and any(same_job(left, right) for member in group for left in identities[member] for right in known)]
+            if len(candidates) == 1:
+                candidates[0].append(job_id)
+            else:
+                confirmed.append([job_id])
+        for group in (group for group in confirmed if len(group) > 1):
+            rows = [db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone() for job_id in group]
+            winner = min(rows, key=lambda row: (row["state"] != "saved", row["archived_at"] is not None,
+                                                row["discovered"], row["first_seen"], row["id"]))
+            keep = winner["id"]
+            db.execute("""UPDATE jobs SET first_seen = ?, discovered = ?, archived_at = ?, restored = ? WHERE id = ?""",
+                       (min(row["first_seen"] for row in rows), min(row["discovered"] for row in rows),
+                        winner["archived_at"], max(row["restored"] for row in rows), keep))
+            for old in (job_id for job_id in group if job_id != keep):
+                self._merge_job(db, keep, old)
+
+    @staticmethod
+    def _merge_job(db, keep, old):
+        for table in ("decisions", "discovery_sources"):
+            db.execute(f"UPDATE {table} SET job_id = ? WHERE job_id = ?", (keep, old))
+        db.execute("""UPDATE documents SET job_id = ? WHERE job_id = ? AND kind NOT IN
+                      (SELECT kind FROM documents WHERE job_id = ?)""", (keep, old, keep))
+        db.execute("""UPDATE applications SET job_id = ? WHERE job_id = ? AND NOT EXISTS
+                      (SELECT 1 FROM applications WHERE job_id = ?)""", (keep, old, keep))
+        db.execute("""INSERT OR IGNORE INTO evaluations SELECT ?, fingerprint, evidence, recorded_at
+                      FROM evaluations WHERE job_id = ?""", (keep, old))
+        # Keep both original snapshots and any colliding documents or applications, with their original IDs.
+        db.execute("UPDATE jobs SET merged_into = ? WHERE id = ? OR merged_into = ?", (keep, old, old))
 
     def decide(self, job_id: str, action: str, note: str) -> Job:
         with self.connect(write=True) as db:

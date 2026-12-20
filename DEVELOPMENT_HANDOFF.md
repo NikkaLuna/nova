@@ -17,6 +17,12 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 
 ## Session log
 
+### 2026-12-20 · Codex · Opportunity identity repair
+
+- Separate aggregator URLs could bypass URL-only identity for copies of the same requisition. Deduplication now also checks verified application URLs and requisitions or an exact substantive posting with matching employer, normalized title and geographic scope. Conflicting employer identifiers and genuinely distinct jobs remain separate.
+- Schema 8 runs a backup-protected consolidation of existing confirmed duplicates. The canonical job retains source links and notes. Associated documents and applications remain accessible, including independently kept histories when both former rows had records of the same type. No document generation or layout behavior changed.
+- 43 focused tests and the frontend production build passed. The owner-authorized normal restart applied the migration. The live Affirm opportunity count went from three to one, with all three source links intact. The pre-migration backup verified and the live document IDs, application IDs and settings matched before and after. No discovery was run for verification.
+
 ### 2026-12-19 · Codex · Bounded document regression correction
 
 - Restored spare verified engagement candidates and let the existing bounded fitter try a group ending on a full first page when page two is still sparse. Relevant verified document intelligence and retrieval work can replace a lower-priority project using the existing Word project and bullet styles. Added specific architecture, operational reliability and portfolio evidence to the local letter, and aligned the optional AI draft with the same length target.

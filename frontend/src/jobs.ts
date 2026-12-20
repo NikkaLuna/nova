@@ -14,6 +14,9 @@ export interface PostingDetails {
 }
 
 export interface JobInput {
+  application_url?: string | null;
+  posting_location?: string;
+  requisition_id?: string;
   title: string;
   company: string;
   url: string | null;

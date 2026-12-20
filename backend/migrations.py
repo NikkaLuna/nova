@@ -1,5 +1,11 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 7
+CURRENT_VERSION = 8
+
+
+def install_job_consolidation(db):
+    db.execute("ALTER TABLE jobs ADD COLUMN merged_into TEXT REFERENCES jobs(id)")
+    db.execute("CREATE INDEX jobs_merged_into ON jobs(merged_into)")
+    db.execute("PRAGMA user_version = 8")
 
 
 def install_discovery_lifecycle(db):

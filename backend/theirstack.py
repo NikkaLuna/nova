@@ -148,6 +148,7 @@ def job_data(job: dict) -> dict:
     return {
         "title": job.get("job_title"), "company": company.get("name") or job.get("company"),
         "description": job.get("description") or "", "location": location,
+        "requisition": job.get("requisition_id"),
         "workplace": "remote" if job.get("remote") else "hybrid" if job.get("hybrid") else "",
         "posted": job.get("date_posted"), "pay": (low, high) if not (low and high and low > high) else (None, None),
         "employment": " ".join(job.get("employment_statuses") or []) if isinstance(job.get("employment_statuses"), list) else "",

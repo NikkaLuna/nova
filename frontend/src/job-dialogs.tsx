@@ -35,8 +35,12 @@ export function JobForm({ job, submit, busy, startingUrl, preview, onEdit, editi
     const cents = (key: string) => field(key) ? Math.round(Number(field(key)) * 100) : null;
     const number = (key: string) => field(key) ? Number(field(key)) : null;
     const tags = (key: string, separator: string) => field(key).split(separator).map(value => value.trim()).filter(Boolean);
+    const fromSamePosting = field("url") === job?.url && field("company") === job?.company;
     return {
       title: field("title"), company: field("company"), url: field("url") || null,
+      application_url: fromSamePosting ? job?.application_url : undefined,
+      requisition_id: fromSamePosting ? job?.requisition_id : undefined,
+      posting_location: fromSamePosting && field("workplace") === job?.workplace ? job?.posting_location : undefined,
       description: field("description"), workplace: field("workplace") as JobInput["workplace"],
       texas: field("texas") as JobInput["texas"], employment: field("employment") as JobInput["employment"],
       employer_maturity: field("employer_maturity") as JobInput["employer_maturity"],
