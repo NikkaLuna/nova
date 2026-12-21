@@ -1,3 +1,9 @@
+# Non-negotiable document requirements
+
+- The résumé must be exactly two substantively filled pages in Microsoft Word. Use relevant, verified accomplishments to fill both pages and target 36–54 pt (0.5–0.75 in) of total bottom whitespace on page two. A 1.5–2 in gap fails when additional relevant evidence can fit. Preserve the original template, margins, typography and design. Exclude filler, unsupported claims and redundant content.
+- The cover letter must occupy one balanced, substantially filled Word page. Target 350–450 body words where supported, guided by the actual layout. Use natural, employer-specific prose that connects architectural ownership, technical depth and measurable results to the role. Preserve the approved design and evidence scope.
+- Apply the mandatory gate in TESTING.md to any change that can affect generation, positioning, selection, templates or layout. Actual rendered Microsoft Word output is authoritative. A fixture, word count or estimated page count cannot sign off the change. A regression or missing required Word validation leaves the change incomplete. Use the existing bounded fitter and preserve content quality and formatting together.
+
 # Working agreement
 Read START_HERE.md, WORD_TEMPLATE.md, PROJECT_SPECIFICATION.md, MATCHING.md, ARCHITECTURE.md, DATABASE_SCHEMA.md, UI_DESIGN.md, AI_REQUIREMENTS.md, DEVELOPMENT_PLAN.md and TESTING.md. Implement the requested phase end to end. Preserve prior work. Make routine decisions independently. Keep a short STATUS.md listing working features, test results, limitations and the next prompt.
 
@@ -7,9 +13,9 @@ Run applicable tests and builds, fix failures, report actual evidence. Distingui
 
 Read DISCOVERY.md for sourcing rules and required offline tests.
 
-Changes to document generation must pass the document regression gate in TESTING.md. Report any unavailable Word validation or unmet acceptance target.
-
 **Permanent opportunity identity requirement.** Display each confirmed job opportunity once across discovery and manual intake. Resolve duplicates before model evaluation. Require a specific shared link or employer requisition, or corroborated employer, title, location and posting evidence. Keep distinct requisitions separate and preserve saves, notes, documents and application history. TESTING.md defines the regression checks.
+
+**Permanent discovery lifecycle requirements.** At the owner's 72-hour setting, remove eligible unsaved automatic discoveries from the active list at the first cleanup pass on or after 72 hours from initial discovery. Cleanup runs at startup and periodically while Nova is open. Refresh, reposted timestamps and rediscovery must preserve the original timer. Protect saved and manually added jobs, notes, generated documents, and application or interview history. Preserve the owner's once-weekly Saturday 8:30 AM Central schedule and keep manual discovery independent. Distinguish a saved schedule from an installed Windows task when verifying automatic execution.
 
 # Shared development workflow
 The owner alternates between OpenAI Codex (this file) and Claude Code (CLAUDE.md). Both follow the same rules and documents. Neither has private instructions that change Nova's behaviour.

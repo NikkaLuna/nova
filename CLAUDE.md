@@ -4,6 +4,10 @@ Nova is developed alternately with OpenAI Codex and Claude Code. The shared rule
 
 @AGENTS.md
 
+## Mandatory document release gate
+
+The document requirements in AGENTS.md and TESTING.md apply to every change that can affect Nova's drafts. The résumé must fill two pages with verified, relevant content and target 36–54 pt of total page-two bottom whitespace. The cover letter must substantially fill one balanced page, typically with 350–450 supported words. Preserve the approved template and professional writing. Use actual Microsoft Word rendering and the existing bounded fitter. If either document regresses or required Word validation is missing, the change is incomplete.
+
 ## Start of every session
 1. Read DEVELOPMENT_HANDOFF.md, then ARCHITECTURE.md (current implementation and decisions).
 2. Read the planning files named in AGENTS.md that cover the task.
@@ -11,6 +15,7 @@ Nova is developed alternately with OpenAI Codex and Claude Code. The shared rule
 
 ## Claude-specific notes
 - Each confirmed job opportunity appears once across all sources and manual intake. Deduplicate before evaluation, preserve all associated user data and keep distinct openings separate. Follow the shared deduplication checks in TESTING.md.
+- Preserve 72-hour unsaved-job cleanup from initial automatic discovery, including across rediscovery. Startup and periodic cleanup must protect saved and manually added jobs, notes, documents, and application or interview history. Preserve the owner's weekly Saturday 8:30 AM Central schedule and independent Run now. Verify both the saved schedule and the optional Windows task before calling automatic execution active.
 - Nova's internal LLM features use OpenAI. Claude is only a coding assistant here. Never add Anthropic SDKs or swap Nova's provider.
 - Use the existing PowerShell scripts and `.venv`. The commands are:
   - Backend tests: `.\.venv\Scripts\python.exe -m pytest -q`

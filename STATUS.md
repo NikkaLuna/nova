@@ -10,7 +10,7 @@ The writing refinement synthesizes a professional summary, selects skills with v
 
 Verified December 19 through the live local application with a temporary database, the real Cohere Health posting and inventory, and the original Word master. The résumé measured two pages and the cover letter one in Microsoft Word. The positioning and letter regression checks passed.
 
-The bounded follow-up restored the résumé's page-two bottom gap from 124 pt to 46 pt and included the verified document intelligence project. The Cohere cover letter is 357 words on one page with a 72 pt bottom gap. The required document regression gate is in TESTING.md.
+The bounded follow-up restored the résumé's page-two bottom gap from 124 pt to 46 pt and included the verified document intelligence project. The Cohere cover letter is 357 words on one page with a 72 pt bottom gap. The permanent gate in TESTING.md requires Word rendering for sign-off. The Word output checker passed the corrected pair and rejected both earlier sparse documents.
 
 Add Job and Edit posting support on-demand URL analysis with editable extracted fields and a compatibility preview. Greenhouse, Lever and Ashby use public posting APIs. Permitted pages can fall back to JobPosting metadata or readable HTML.
 
@@ -144,3 +144,5 @@ None scheduled. Nova is in stabilization: the owner validates it through normal 
 **Discovery schedule and cleanup.** The default is Saturday at 8:30 AM Central. Settings can disable automatic discovery or change its days, times and frequency. Unsaved discovery intake is archived after three days by default. Cleanup also runs on launch and every 15 minutes while Nova is open. The upgrade keeps jobs with unverified intake origin, including mixed legacy records. See README.md to update the optional Windows task.
 
 **Single opportunity per opening.** Schema 8 consolidates confirmed duplicates before matching and retains source links and user history. The live Affirm example went from three entries to one with all links preserved. The backup verified, and 43 focused tests and the frontend build passed.
+
+Verified on December 20 that live unsaved expiration is set to 72 hours and the saved discovery schedule is once weekly, Saturday at 8:30 AM Central. Four lifecycle tests passed, including replay without resetting the timer. No Windows discovery task was registered at verification.

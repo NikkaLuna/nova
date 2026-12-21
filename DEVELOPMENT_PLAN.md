@@ -1,6 +1,10 @@
 # Delivery order
 Each phase ends with a working local build, tests, owner instructions and a record of unverified dependencies. Keep sample data isolated. The owner can stop after any phase.
 
+## Permanent document requirements
+
+All future phases and maintenance must preserve Nova's two-page, substantively filled résumé and one-page, balanced cover letter in Microsoft Word. The résumé targets a 36–54 pt total bottom gap on page two using verified, nonredundant accomplishments. The professionally written cover letter targets 350–450 supported words, guided by rendered page use. Both retain the template and evidence accuracy. Do not sign off any affected change until it passes the mandatory Word regression gate in TESTING.md. Reuse the existing fitter and keep verification bounded.
+
 1. Offline dashboard. Build the real React/FastAPI/SQLite foundation, launcher, sample job cards, manual intake, deterministic filters, save, dismiss, restore and inspection. Use labeled fixture scores. No provider calls.
 2. Evidence and matching. Add inventory review, local eligibility screening, deterministic scoring, evidence validation, evaluation reuse and a mock SDK adapter. Build the shared SQLite budget guard for every billable attempt. Live model configuration remains optional.
 3. Word workflow. Implement approved fact selection, summary, bullet replacement, visual comparison, two-page checks, cover letters and versioning. Reuse the shared budget guard and evidence validation. Start with a synthetic template.

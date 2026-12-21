@@ -2,13 +2,19 @@
 
 Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claude Code via CLAUDE.md). Read this first, then ARCHITECTURE.md. Update it at the end of every work session. Put the newest session first and keep older entries brief.
 
+## Permanent document gate · Read before changing documents
+
+- The résumé must fill two Word pages with relevant, verified content. The target is 36–54 pt of total bottom whitespace on page two. The cover letter must fill one balanced page with tailored, evidence-backed prose, normally 350–450 body words. Content quality and preservation of the approved template are both mandatory.
+- Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
+- `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
+
 ## 2026-12-19 · Configurable discovery and cleanup
 
 - The Windows runner reads a per-installation Central-time schedule. Saturday at 8:30 AM is the default. Settings shows the next planned slot and lets the owner change the frequency, days and times. Schema 7 adds discovery provenance and archive state, preserves the verified upgrade backup, and keeps analytics and deduplication records. Cleanup is local, runs at startup and every 15 minutes, and defaults to 72 hours. Protected and uncertain legacy records stay visible.
 - Focused schedule, duplicate dispatch, cleanup, analytics and backup upgrade tests passed against temporary databases. The owner's database, provider accounts and registered Windows tasks were untouched.
 
 ## Current state • December 18, 2026
-- Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Do not revisit résumé pagination or whitespace; the owner made it an optional low-priority enhancement.
+- Phases 1–3 are complete and approved. The Phase 3 recovery checkpoint is `67fd12b` (branch `phase-3-checkpoint`) and the approved layout is `a6cba93` (branch `phase-3-resume-optimization`). Preserve the permanent document gate above across later phases and handoffs.
 - **Phase 4 discovery** (branch `phase-4-discovery`, last commit `c8d7f96`) is pending the owner's functional review. **Phase 4B.1 is provisionally approved**: live TheirStack discovery works with the owner's key. **4B.2 stays open** for real-world measurement. **4B.3 is deferred** until the owner approves it.
 - **The core roadmap is complete, and Nova is in stabilization and real-world evaluation (Dec 18).** Do no new development, refactoring or testing unless the owner asks for a targeted fix. Phase 6 is provisionally approved. Outstanding manual checks are in RELEASE_NOTES.md.
 - **Phase 5 tracking is provisionally approved** (branch `phase-5-tracking`, `bd1081d`); the owner validates it through normal use. **Phase 6 is implemented on branch `phase-6-release` and pending owner review.** It makes no schema change. Health reports `phase: 6`, which Start-Nova.ps1 checks. The schema is **version 6**. On the next start the owner's Nova makes a verified `pre-migration-v5` backup, then adds the four tracking tables. Start-Nova.ps1 now expects health `phase: 5`, so stop the old session with Ctrl+C before starting.
@@ -16,6 +22,10 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Paid web search and Windows tasks are off until the owner turns them on (Settings → Discovery, and `Register-NovaTasks.ps1 -Action Register`).
 
 ## Session log
+
+### 2026-12-20 · Codex · Discovery lifecycle verification
+
+- Live settings showed 72-hour expiration and once-weekly Saturday 8:30 AM Central discovery. The Windows `Nova Discovery` task was absent, so automatic discovery has a saved schedule but has not been activated in Task Scheduler. Four lifecycle tests passed, including rediscovery just before expiry and the startup sweep. No application logic or live settings changed.
 
 ### 2026-12-20 · Codex · Opportunity identity repair
 

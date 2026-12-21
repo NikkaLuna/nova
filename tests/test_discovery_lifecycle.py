@@ -113,3 +113,30 @@ def test_v6_upgrade_keeps_mixed_legacy_rows_and_backups(tmp_path):
     assert backup.schema_version == 6 and verify_backup(path, backup.name).problem is None
     assert Discovery(store).cleanup() == 0
     assert any(job.id == "legacy" for job in store.dashboard()[0])
+
+
+def test_rediscovery_does_not_extend_expiration_and_startup_sweeps(tmp_path):
+    store = Store(tmp_path / "nova.sqlite3")
+    store.initialize()
+    discovery = Discovery(store)
+    original_time = datetime.now(UTC).replace(microsecond=0) - timedelta(days=3)
+    original, added = add_discovered(discovery, 11, original_time)
+    assert added
+
+    # Refresh the body and the source's verification time just before expiry.
+    refreshed_at = original_time + timedelta(days=3, seconds=-1)
+    draft = posting(11).model_copy(update={"description": "Build and maintain Python APIs.", "verified_at": refreshed_at})
+    with store.connect(write=True) as db:
+        db.execute("UPDATE jobs SET snapshot = json_set(snapshot, '$.verified_at', ?) WHERE id = ?",
+                   (original_time.isoformat(), original.id))
+        db.execute("INSERT INTO discovery_runs(id, trigger, started_at, status) VALUES (2, 'manual', ?, 'complete')",
+                   (refreshed_at.isoformat(),))
+    refreshed, added = discovery.record(2, Finding(str(draft.url), "TheirStack", "verified", draft), now=refreshed_at)
+    assert not added and refreshed.id == original.id
+    assert refreshed.description == draft.description and refreshed.verified_at == refreshed_at
+    assert refreshed.first_seen == original.first_seen
+    assert discovery.cleanup(now=refreshed_at) == 0
+
+    with TestClient(create_app(store.path)) as client:
+        assert all(job["id"] != original.id for job in client.get("/api/dashboard").json()["jobs"])
+    assert discovery.archived_link(str(original.url))

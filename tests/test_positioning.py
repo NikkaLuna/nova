@@ -9,7 +9,7 @@ from backend.inventory import Fact, FactSource, Inventory
 from backend.main import create_app
 from backend.openai_drafting import OpenAIDrafting, Proposal, ProposedLine
 from backend.positioning import KEY, Positioning, SalaryRange, brief
-from backend.tailoring import Line, fact_scores, validate_line
+from backend.tailoring import Line, blocking_issues, draft_cover_letter, fact_scores, validate_line
 from tests.test_documents import FakeClient, job_input
 from tests.test_streamlined_documents import ready
 
@@ -17,6 +17,46 @@ from tests.test_streamlined_documents import ready
 def settings():
     return Positioning(enabled=True, target=SalaryRange(low=125000, high=140000), preferred=130000,
                        stretch=150000, role_targets={"Applied AI Engineer": SalaryRange(low=125000, high=150000)})
+
+
+def test_evidence_rich_local_letter_keeps_full_professional_narrative(tmp_path):
+    store, docs, _, _ = ready(tmp_path)
+    job = store.add(job_input(title="Applied AI Engineer", description=(
+        "Build backend services for clinical AI. Build LangChain integrations and Python APIs that retrieve external context. "
+        "Write unit and integration testing for AI workflows and measure cost and latency with monitoring. "
+        "Maintain SQL data pipelines and production systems.")))
+    items = docs.profile.items()
+    harbor = next(section for item in items if item.kind == "engagement" for section in item.value.sections if "Harbor" in section)
+    cedar = next(section for item in items if item.kind == "engagement" for section in item.value.sections if "Cedar" in section)
+    project = "Fixture policy documents"
+    examples = [
+        (harbor, "Independently architected a Python AI platform, owning backend architecture and integration."),
+        (harbor, "Designed a deterministic LLM workflow with structured extraction, rule-based routing and bounded API lookups."),
+        (harbor, "Developed ranked multi-identifier ETA orchestration with bounded search and deduplicated API calls."),
+        (harbor, "Built a configuration-driven multi-mailbox framework with independent authentication and automation controls."),
+        (harbor, "Reduced LLM calls by 18% during the validation window by skipping non-actionable messages and "
+                 "routing incomplete requests to a human review queue before calling the model."),
+        (harbor, "Built unit and integration testing with mocked dependencies without affecting live customer systems."),
+        (harbor, "Led technical onboarding and troubleshooting for additional engineers."),
+        (harbor, "Engineered performance instrumentation with stage latency and model and API activity in persistent telemetry and dashboards."),
+        (cedar, "Engineered 60 production CDC pipelines with incremental warehouse loads, transaction boundaries, "
+                "and reconciliation checks across five independent source systems."),
+        (cedar, "Reduced a SQL data pipeline from 20 minutes to two minutes by replacing full scans with incremental "
+                "queries and verifying row counts against the previous implementation."),
+        (project, "Built a personal Python pipeline extracting shipment entities from PDFs with Pydantic."),
+        (project, "Implemented a RAG workflow to retrieve policy context for document validation."),
+    ]
+    facts = [Fact(source=FactSource(id=f"fixture-{index}", text=text, project_id=section,
+                                   source_evidence="Synthetic engineering log",
+                                   original_kind="Portfolio" if section == project else "Implemented"),
+                  synthetic=False, status="approved", version=1) for index, (section, text) in enumerate(examples)]
+    letter = draft_cover_letter(job, items, facts, settings())
+    text = " ".join(line.text for line in letter.paragraphs)
+    assert 350 <= len(text.split()) <= 450
+    assert "18% during the validation window" in text and "personal project" in text
+    assert "independently architected" in text and "backend services for clinical AI" in text
+    assert "I also" not in text and "In addition" not in text
+    assert not blocking_issues(letter, {item.id: item for item in items}, {fact.source.id: fact for fact in facts}, job)
 
 
 def test_documents_receive_relevant_guidance_with_same_approved_fact_validation(tmp_path, monkeypatch):
