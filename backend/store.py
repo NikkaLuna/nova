@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from .backup import create_backup
 from .fixtures import sample_jobs
 from .job_identity import Identity, conflicts, hard_conflicts, identify, same_job
-from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_job_consolidation, remove_sample_jobs,
+from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_discovery_summary, install_job_consolidation, remove_sample_jobs,
                          install_phase_five, install_phase_four, install_phase_four_b, install_phase_three,
                          install_phase_two)
 from .screening import JobInput, Screening, screen
@@ -99,8 +99,9 @@ class Store:
             if version < 8:
                 install_job_consolidation(db)
                 self.consolidate_duplicates(db)
-            removed = remove_sample_jobs(db) if not self.seed_test_jobs else 0
-            db.execute("PRAGMA user_version = 9")
+            removed = remove_sample_jobs(db) if version < 9 and not self.seed_test_jobs else 0
+            if version < 10:
+                install_discovery_summary(db)
             return removed
 
     def initialize_phase_one(self, db):

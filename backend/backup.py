@@ -45,6 +45,7 @@ TABLES[6] = (*TABLES[5], "applications", "application_events", "reminders", "int
 TABLES[7] = TABLES[6]
 TABLES[8] = TABLES[7]
 TABLES[9] = TABLES[8]
+TABLES[10] = TABLES[9]
 
 
 class BackupError(RuntimeError):

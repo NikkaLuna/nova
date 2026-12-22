@@ -21,6 +21,7 @@ def test_upgrade_removes_only_confirmed_samples_after_verified_backup(tmp_path, 
     discovered = JobInput(title="Developer", company="Another Employer", description="Maintain software.")
     now = timestamp()
     with store.connect(write=True) as db:
+        db.execute("ALTER TABLE discovery_runs DROP COLUMN summary")
         db.execute("PRAGMA user_version = 8")
         sample_id = db.execute("SELECT id FROM jobs WHERE synthetic = 1").fetchone()[0]
         db.execute("UPDATE jobs SET state = 'saved' WHERE id IN (?, ?)", (saved.id, sample_id))

@@ -125,3 +125,7 @@ Phase 6 (tests/test_release.py, Dec 18, 2026):
 ## Production job data
 
 - A fresh database has no jobs on launch or restart. Upgrading legacy data backs up the database and verifies the backup before removing confirmed samples. Genuine job decisions, applications and settings survive. `tests/test_sample_jobs.py` checks these cases. Python and Edge suites load synthetic job fixtures into isolated databases.
+
+## Discovery reporting
+
+- Manual and scheduled reports share persisted local outcomes. Check that an outdated duplicate is counted once, a successful zero-result run differs from an error, and the TheirStack cooldown spends zero credits. Reconstruct older runs from their audit rows only where the outcomes are supported. Opening the summary or expanding its details must use no provider calls.

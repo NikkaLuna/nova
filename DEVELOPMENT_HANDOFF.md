@@ -8,6 +8,12 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-22 · Explain discovery outcomes
+
+- Schema 10 stores per-run outcomes and provider status in `discovery_runs.summary`. The dashboard uses the existing discovery response and provider ledger. Both the Windows runner and manual discovery use the same reporting path.
+- Historical source rows can recover the 10:38 AM split of 11 outdated, two duplicate and four both, with no new jobs. Legacy runs may lack a recorded TheirStack skip reason. New runs persist the reason explicitly.
+- Forty-eight focused backend tests passed on temporary databases. The change uses no additional provider calls or credits. A normal restart loads the new dashboard and applies the verified schema upgrade.
+
 ## 2026-12-22 · Restore TheirStack credential access
 
 - The key remained in the owner's Windows user environment. The running Nova process inherited an environment without it. The shared TheirStack client now reads the current user's saved value directly and uses the process environment as a fallback. The live dashboard and the scheduled runner's client both resolved the key without an inherited copy.

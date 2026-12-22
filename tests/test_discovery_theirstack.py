@@ -111,6 +111,11 @@ def test_theirstack_run_verifies_with_employer_learns_boards_and_skips_stale(tmp
     app = nova(tmp_path, [fresh, old, blurred], routes, credits_per_run=5)
     run = app.discovery.run()
     assert run["added"] == 1 and run["checked"] == 3
+    details = run["details"]
+    assert details["outdated"] == 1 and details["review"] == 1 and details["outdated_duplicates"] == 0
+    assert details["theirstack"]["status"] == "successful"
+    assert details["theirstack"]["returned"] == details["theirstack"]["credits_used"] == 3
+    assert details["theirstack"]["credits_remaining"] == 347
     body, extra = app.fake.searches()
     assert body["job_title_or"][0] == "Software Engineer" and "Data Engineer" not in body["job_title_or"]
     assert "Back End Engineer" in body["job_title_or"] and "Python" in body["job_description_contains_or"]
@@ -142,7 +147,10 @@ def test_incremental_retrieval_never_pays_twice(tmp_path):
     jobs = [ts_job(index) for index in range(1, 8)]
     app = nova(tmp_path, jobs, credits_per_run=3)
     app.discovery.run(now=NOW)
-    assert app.discovery.run(now=NOW + timedelta(minutes=30))["checked"] == 0  # Within the hour: no call.
+    cooldown = app.discovery.run(now=NOW + timedelta(minutes=30))
+    assert cooldown["checked"] == 0  # Within the hour: no call.
+    assert cooldown["details"]["theirstack"]["status"] == "cooldown"
+    assert cooldown["details"]["theirstack"]["credits_used"] == 0
     app.discovery.run(now=NOW + timedelta(hours=2))
     first, second = app.fake.searches()
     assert second["discovered_at_gte"] == first["discovered_at_gte"]  # A full page keeps the watermark...
@@ -159,12 +167,16 @@ def test_incremental_retrieval_never_pays_twice(tmp_path):
 def test_credit_limits_and_missing_key_stop_before_any_search(tmp_path, monkeypatch):
     monkeypatch.delenv("THEIRSTACK_API_KEY", raising=False)
     capped = nova(tmp_path / "a", [ts_job(1)], monthly_credit_cap=0)
-    assert "this month's limit" in " ".join(capped.discovery.run()["notices"]) and not capped.fake.requests
+    result = capped.discovery.run()
+    assert "this month's limit" in " ".join(result["notices"]) and not capped.fake.requests
+    assert result["details"]["theirstack"]["status"] == "budget_limit"
     empty = nova(tmp_path / "b", [ts_job(1)])
     empty.fake.credits = 0
     assert "no credits left" in " ".join(empty.discovery.run()["notices"]) and not empty.fake.searches()
     keyless = nova(tmp_path / "c", [ts_job(1)], key=None)
-    assert "THEIRSTACK_API_KEY" in " ".join(keyless.discovery.run()["notices"]) and not keyless.fake.requests
+    result = keyless.discovery.run()
+    assert "THEIRSTACK_API_KEY" in " ".join(result["notices"]) and not keyless.fake.requests
+    assert result["details"]["theirstack"]["status"] == "error"
     refused = nova(tmp_path / "d", [ts_job(1)])
     refused.fake.error = TheirStackError("TheirStack credits are used up for this period.", 402)
     result = refused.discovery.run()
@@ -190,6 +202,8 @@ def test_schedule_free_checks_and_daily_provider_slot(tmp_path):
     assert len(app.fake.searches()) == 2 and BOARD_FEED in app.transport.calls  # The new board is polled too.
     hourly = run(scheduled=True, now=at("2026-12-17T09:40"))
     assert hourly["trigger"] == "hourly" and len(app.fake.searches()) == 2  # Free sources only.
+    assert hourly["details"]["theirstack"]["status"] == "disabled"
+    assert app.discovery.overview()["last_run"]["details"] == hourly["details"]
     assert run(scheduled=True, now=at("2026-12-17T10:00"))["status"] == "up_to_date"
     assert run(scheduled=True, now=at("2026-12-17T16:31"))["trigger"] == "afternoon"
     assert len(app.fake.searches()) == 2  # Daily schedule: no afternoon credits.

@@ -17,6 +17,8 @@ Read DISCOVERY.md for sourcing rules and required offline tests.
 
 **Permanent discovery lifecycle requirements.** At the owner's 72-hour setting, remove eligible unsaved automatic discoveries from the active list at the first cleanup pass on or after 72 hours from initial discovery. Cleanup runs at startup and periodically while Nova is open. Refresh, reposted timestamps and rediscovery must preserve the original timer. Protect saved and manually added jobs, notes, generated documents, and application or interview history. Preserve the owner's once-weekly Saturday 8:30 AM Central schedule and keep manual discovery independent. Distinguish a saved schedule from an installed Windows task when verifying automatic execution.
 
+**Permanent discovery reporting requirement.** Show why every manual or scheduled run found new jobs or finished without them. Use recorded counts and source outcomes for checked, added, review, excluded, outdated and duplicate listings. Count the outdated-and-duplicate overlap once. Show TheirStack status, run usage and its last reported balance without making additional provider requests. Keep failure distinct from a successful zero-result run and label missing historical information unavailable. Provide source counts and exclusion reasons in expandable details.
+
 # Shared development workflow
 The owner alternates between OpenAI Codex (this file) and Claude Code (CLAUDE.md). Both follow the same rules and documents. Neither has private instructions that change Nova's behaviour.
 

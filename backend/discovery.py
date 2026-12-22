@@ -9,7 +9,7 @@ import json
 import os
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Literal
@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from . import freshness
 from .budget import CENTRAL, periods
 from .discovery_schedule import DiscoverySchedule
+from .discovery_summary import OUTDATED_NOTE, RunSummary, run_details
 from .discovery_web import MAX_CENTS, WebSearch
 from .evaluation import Matching
 from .job_urls import Board, board_for
@@ -150,12 +151,14 @@ class Discovery:
         return self.configure(DiscoverySettings.model_validate(config.model_dump()))
 
     @staticmethod
-    def run_info(row):
+    def run_info(db, row):
         if row is None:
             return None
         result = dict(row)
         result["notices"] = json.loads(result["notices"])
         result["search_usage"] = json.loads(result["search_usage"]) if result["search_usage"] else None
+        result["details"] = run_details(db, result)
+        del result["summary"]
         return result
 
     def credits(self, now=None):
@@ -184,10 +187,11 @@ class Discovery:
                     WHERE last.url = s.url AND last.provider = s.provider)
                 ORDER BY s.run_id DESC, s.url LIMIT 20""")]
             boards = db.execute("SELECT COUNT(*) FROM discovery_boards WHERE origin = 'auto'").fetchone()[0]
+            last_run = self.run_info(db, run)
         for item in review:
             item["notes"] = json.loads(item["notes"])
         next_run = next(config.automatic.slots(datetime.now(UTC), future=True), None)
-        return {"settings": config, "last_run": self.run_info(run), "review": review, "next_run_at": iso(next_run),
+        return {"settings": config, "last_run": last_run, "review": review, "next_run_at": iso(next_run),
                 "theirstack_key": self.theirstack.available(), "auto_boards": boards, "credits": self.credits()}
 
     def sources(self, job_id):
@@ -401,8 +405,10 @@ class Discovery:
             return Finding(url, "TheirStack", "review", notes=("TheirStack's job data was incomplete.",), evidence=evidence)
         return Finding(url, "TheirStack", "verified", draft, tuple(warnings), evidence)
 
-    def theirstack_findings(self, run_id, config: DiscoverySettings, now: datetime, notices: list[str]):
+    def theirstack_findings(self, run_id, config: DiscoverySettings, now: datetime, notices: list[str], summary: RunSummary):
+        summary.source("TheirStack")
         if not self.theirstack.available():
+            summary.theirstack_status = "error"
             notices.append("TheirStack is on, but THEIRSTACK_API_KEY is not set for this Windows user.")
             return []
         month = periods(now)[1]
@@ -418,20 +424,26 @@ class Discovery:
                 JOIN jobs j ON j.id = s.job_id WHERE j.archived_at IS NOT NULL AND s.provider_job_id IS NOT NULL
                 ORDER BY s.provider_job_id DESC LIMIT 1000""")]
         if last and now - parsed(last["recorded_at"]) < THEIRSTACK_GAP:
+            summary.theirstack_status = "cooldown"
             return []  # Checked within the hour. Nothing new is likely, so save the credits.
         allowance = min(config.credits_per_run, config.monthly_credit_cap - used)
         if allowance <= 0:
+            summary.theirstack_status = "budget_limit"
             notices.append(f"TheirStack paused: this month's limit of {config.monthly_credit_cap} credits is used.")
             return []
         try:
-            allowance = min(allowance, self.theirstack.balance())
+            summary.theirstack_balance = self.theirstack.balance()
+            allowance = min(allowance, summary.theirstack_balance)
             if allowance <= 0:
+                summary.theirstack_status = "budget_limit"
                 notices.append("TheirStack paused: the account has no credits left this period.")
                 return []
         except TheirStackError as error:
+            summary.theirstack_status = "error"
             notices.append(str(error))
             return []
         watermark = last["watermark"] if last else iso(now - timedelta(days=2))
+        summary.theirstack_status = "successful"
         reserved = allowance // SECONDARY_SHARE if config.secondary_roles else 0
         searches = [(False, allowance - reserved)] + ([(True, reserved)] if reserved else [])
         jobs, complete = [], True
@@ -441,6 +453,8 @@ class Discovery:
                 page = self.theirstack.search(search_body(config, limit=limit, discovered_after=watermark,
                                                           exclude_ids=exclusions, secondary=secondary))
             except TheirStackError as error:
+                summary.theirstack_status = "budget_limit" if error.status == 402 else "error"
+                summary.theirstack_usage_unknown = error.status is None
                 notices.append(str(error))
                 break
             ids = [job["id"] for job in page.jobs if type(job.get("id")) is int]
@@ -475,7 +489,7 @@ class Discovery:
             job_id = self.store.duplicate_in(db, url)
             return bool(job_id and self.store.get(db, job_id).archived_at)
 
-    def record(self, run_id, finding, attempt=None, now=None):
+    def record(self, run_id, finding, attempt=None, now=None, summary: RunSummary | None = None):
         draft = finding.draft
         employer = str(draft.url) if draft and draft.url else None
         evidence = finding.evidence
@@ -484,6 +498,8 @@ class Discovery:
             provider_key = (finding.provider, finding.provider_job_id) if finding.provider_job_id is not None else None
             job_id = self.store.duplicate_in(db, finding.url, draft=draft, provider_key=provider_key)
             if job_id and self.store.get(db, job_id).archived_at:
+                if summary:
+                    summary.record(finding, None, outdated=stale, duplicate=True, added=False)
                 return None, False
             # A posting known to be older than 48 hours never becomes a new job. Its source row is kept.
             added = bool(not job_id and draft and not stale)
@@ -492,7 +508,7 @@ class Discovery:
                 self.store.insert(db, job_id, draft, discovered=True, first_seen=iso(now))
             notes = list(finding.notes)
             if stale:
-                notes.append("Published more than 48 hours ago, so Nova did not add it.")
+                notes.append(OUTDATED_NOTE)
             if job_id and draft and not added:
                 current = self.store.get(db, job_id)
                 # Preserve edits to a manually added job. Refresh only Nova's own retrieved copy.
@@ -517,7 +533,11 @@ class Discovery:
                        (run_id, finding.url, finding.provider, job_id, employer, finding.availability,
                         draft.model_dump_json() if draft else None, json.dumps(notes), attempt,
                         iso(evidence.earliest), iso(evidence.latest), json.dumps(evidence.notes), finding.provider_job_id))
-            return self.store.get(db, job_id) if job_id and draft else None, added
+            job = self.store.get(db, job_id) if job_id and draft else None
+        if summary:
+            summary.record(finding, job.screening if job else None, outdated=stale, duplicate=bool(job_id and not added),
+                           added=added)
+        return job, added
 
     def run(self, *, scheduled=False, now=None):
         now = now or datetime.now(UTC)
@@ -565,24 +585,29 @@ class Discovery:
             notices = []
             findings = []
             audit = {}
+            summary = RunSummary()
             finished = False
             try:
                 use_theirstack = config.theirstack and kind == "full" and (
                     trigger == "manual" or config.theirstack_schedule == "twice_daily"
                     or (config.theirstack_schedule == "daily" and not provider_checked_today))
                 if use_theirstack:
-                    findings.extend(self.theirstack_findings(run_id, config, now, notices))
+                    findings.extend(self.theirstack_findings(run_id, config, now, notices, summary))
                     boards = self.boards_due(config)  # Include boards learned from this run's results.
                 for feed in boards:
+                    summary.source(f"{feed.provider} employer feed")
                     try:
                         found = list(self.feed_findings(feed, now, config))
                         findings.extend(found)
                         self.checked_board(feed, "ok")
                     except RetrievalError:
                         self.checked_board(feed, "failed")
+                        warning = f"{feed.provider} board {feed.board} could not be checked."
+                        summary.errors.append(warning)
                         if feed in config.feeds:
-                            notices.append(f"{feed.provider} board {feed.board} could not be checked.")
+                            notices.append(warning)
                 if config.paid_search and kind == "full":
+                    summary.source("Web search")
                     offset = (run_id - 1) * 2 % len(config.roles)
                     roles = tuple((config.roles + config.roles)[offset:offset + 2])
                     day_floor = config.keep_for_writing_cents
@@ -601,7 +626,7 @@ class Discovery:
                 jobs = {}
                 for finding in findings:
                     attempt = audit.get("attempt_id") if finding.provider.startswith("Web search") else None
-                    job, new = self.record(run_id, finding, attempt, now)
+                    job, new = self.record(run_id, finding, attempt, now, summary)
                     checked += 1
                     added += new
                     if job and job.screening.status != Result.EXCLUDE:
@@ -613,8 +638,11 @@ class Discovery:
             finally:
                 with self.store.connect(write=True) as db:
                     status = ("partial" if notices else "complete") if finished else "interrupted"
+                    details = {**vars(summary), "sources": {name: asdict(counts) for name, counts in summary.sources.items()},
+                               "reasons": dict(summary.reasons)}
                     db.execute("""UPDATE discovery_runs SET finished_at = ?, status = ?, checked = ?, added = ?,
-                                  notices = ? WHERE id = ?""",
-                               (timestamp(), status, checked, added, json.dumps(notices), run_id))
+                                  notices = ?, summary = ? WHERE id = ?""",
+                               (timestamp(), status, checked, added, json.dumps(notices), json.dumps(details), run_id))
                     result = db.execute("SELECT * FROM discovery_runs WHERE id = ?", (run_id,)).fetchone()
-            return self.run_info(result)
+                    result = self.run_info(db, result)
+            return result

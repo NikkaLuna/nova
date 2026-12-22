@@ -306,7 +306,7 @@ function App() {
   const runNow = () => mutate(async () => {
     const run = await api<DiscoveryRun>("/discovery/run", "POST");
     await Promise.all([refresh(), refreshDiscovery()]);
-    setNotice(runSummary(run));
+    if (!run.id) setNotice(runSummary(run));
   });
   const schedulePreset = (mode: Preferences["mode"]) => mutate(async () => {
     if (!discovery) return;

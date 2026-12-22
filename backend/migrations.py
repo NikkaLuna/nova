@@ -1,5 +1,10 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 9
+CURRENT_VERSION = 10
+
+
+def install_discovery_summary(db):
+    db.execute("ALTER TABLE discovery_runs ADD COLUMN summary TEXT")
+    db.execute("PRAGMA user_version = 10")
 
 
 def remove_sample_jobs(db):

@@ -44,6 +44,28 @@ export interface DiscoveryRun {
   added?: number;
   checked?: number;
   notices: string[];
+  details?: RunDetails | null;
+}
+
+interface Dispositions {
+  review: number | null;
+  excluded: number | null;
+  outdated: number | null;
+  duplicates: number | null;
+  outdated_duplicates: number | null;
+}
+
+interface RunDetails extends Dispositions {
+  sources: (Dispositions & { name: string; checked: number | null; added: number | null })[];
+  reasons: Record<string, number> | null;
+  errors: string[];
+  theirstack: {
+    status: "successful" | "cooldown" | "disabled" | "budget_limit" | "error" | "not_searched" | "unavailable";
+    credits_used: number | null;
+    credits_remaining: number | null;
+    returned: number | null;
+    last_balance_at?: string | null;
+  };
 }
 
 export interface ReviewLink { url: string; provider: string; notes: string[] }
@@ -152,6 +174,21 @@ const triggers: Record<string, string> = {
   hourly: "Free check",
 };
 
+const theirstackStatuses: Record<RunDetails["theirstack"]["status"], string> = {
+  successful: "TheirStack succeeded", cooldown: "TheirStack on cooldown", disabled: "TheirStack disabled for this run",
+  budget_limit: "TheirStack budget limit reached", error: "TheirStack error", not_searched: "TheirStack not searched",
+  unavailable: "TheirStack status unavailable",
+};
+
+const dispositionLabels = [
+  ["review", "need review"], ["excluded", "excluded"], ["outdated", "outdated"],
+  ["duplicates", "duplicates"], ["outdated_duplicates", "outdated and duplicate"],
+] as const;
+
+function dispositionParts(details: Dispositions) {
+  return dispositionLabels.flatMap(([key, label]) => details[key] ? [`${details[key]} ${label}`] : []);
+}
+
 /** One plain sentence for the latest run, distinguishing failure from zero new openings. */
 export function runSummary(run: DiscoveryRun | null | undefined): string {
   if (!run) return "Discovery has not run yet.";
@@ -161,9 +198,20 @@ export function runSummary(run: DiscoveryRun | null | undefined): string {
   const label = triggers[run.trigger ?? ""] ?? "Run";
   if (run.status === "interrupted") return `${label} ${when ? centralDate(when) : ""} stopped before finishing. Earlier results are kept.`;
   if (run.status === "running") return `${label} in progress.`;
-  const found = run.added ? `${run.added} new ${run.added === 1 ? "job" : "jobs"}` : "no new jobs";
-  const outcome = run.status === "partial" ? "finished with problems" : "finished";
-  return `${label} ${outcome} ${when ? centralDate(when) : ""} · ${run.checked ?? 0} checked · ${found}.`;
+  const found = run.added === undefined ? "new job count unavailable"
+    : `${run.added} new ${run.added === 1 ? "job" : "jobs"}`;
+  const details = run.details;
+  const outcome = run.status === "partial" || details?.errors.length ? "finished with problems" : "finished";
+  const parts = [`${label} ${outcome}${when ? ` ${centralDate(when)}` : ""}`,
+    run.checked === undefined ? "checked count unavailable" : `${run.checked} checked`, found];
+  if (details) {
+    parts.push(...dispositionParts(details));
+    parts.push(theirstackStatuses[details.theirstack.status]);
+    const { credits_used, credits_remaining } = details.theirstack;
+    parts.push(credits_used === null ? "credits used unavailable" : `${credits_used} credits used`);
+    if (credits_remaining !== null) parts.push(`${credits_remaining} credits remaining (last reported)`);
+  }
+  return parts.join(" · ") + ".";
 }
 
 export function creditLine(credits?: Credits) {
@@ -175,9 +223,28 @@ export function creditLine(credits?: Credits) {
 
 export function DiscoveryStatus({ overview }: { overview?: DiscoveryOverview }) {
   const run = overview?.last_run;
-  return <div className="discovery-status" role="status">
-    <p>{runSummary(run)}</p>
-    {!!run?.notices.length && <ul className="warnings">{run.notices.map(note => <li key={note}>{note}</li>)}</ul>}
+  const details = run?.details;
+  const notices = [...new Set([...(run?.notices ?? []), ...(details?.errors ?? [])])];
+  return <div className="discovery-status">
+    <p role="status">{runSummary(run)}</p>
+    {(details || notices.length > 0) && <details className="discovery-details">
+      <summary>Discovery details</summary>
+      {!!details?.sources.length && <ul>{details.sources.map(source => <li key={source.name}>
+        <strong>{source.name}</strong> · {source.checked === null ? "checked count unavailable" : `${source.checked} checked`}
+        {source.added !== null && ` · ${source.added} new`}
+        {dispositionParts(source).map(part => ` · ${part}`).join("")}
+        {dispositionLabels.some(([key]) => source[key] === null) && " · Some outcomes unavailable"}
+      </li>)}</ul>}
+      {details?.theirstack.returned != null && <p>TheirStack returned {details.theirstack.returned} listings before local checks.</p>}
+      {details?.theirstack.status === "not_searched" && <p>This run did not record why TheirStack was skipped.
+        {details.theirstack.last_balance_at && ` Last reported balance ${centralDate(details.theirstack.last_balance_at)}.`}</p>}
+      {details?.reasons === null && <p>Some outcomes and exclusion reasons are unavailable for this older run.</p>}
+      {details?.reasons && Object.keys(details.reasons).length > 0 && <>
+        <p>Exclusion reasons</p>
+        <ul>{Object.entries(details.reasons).map(([reason, count]) => <li key={reason}>{count} · {reason}</li>)}</ul>
+      </>}
+      {notices.length > 0 && <ul className="warnings">{notices.map(note => <li key={note}>{note}</li>)}</ul>}
+    </details>}
   </div>;
 }
 

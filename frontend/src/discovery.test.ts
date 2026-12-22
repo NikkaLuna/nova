@@ -14,9 +14,23 @@ describe("discovery summaries", () => {
     expect(runSummary({ status: "disabled", notices: [] })).toContain("Set up discovery in Settings");
     expect(runSummary({ id: 2, trigger: "hourly", status: "complete", checked: 0, added: 0, notices: [] })).toContain("Free check finished");
     const base = { id: 1, trigger: "morning", started_at: "2026-12-18T14:30:00+00:00", finished_at: "2026-12-18T14:31:00+00:00", notices: [] };
-    expect(runSummary({ ...base, status: "complete", checked: 4, added: 0 })).toMatch(/^Morning run finished .* · 4 checked · no new jobs\.$/);
+    expect(runSummary({ ...base, status: "complete", checked: 4, added: 0 })).toMatch(/^Morning run finished .* · 4 checked · 0 new jobs\.$/);
     expect(runSummary({ ...base, status: "partial", checked: 3, added: 1 })).toContain("finished with problems");
     expect(runSummary({ ...base, status: "interrupted" })).toContain("stopped before finishing");
+  });
+
+  it("reports exclusive dispositions and never replaces unknown usage with zero", () => {
+    const details = {
+      review: 0, excluded: 0, outdated: 11, duplicates: 2, outdated_duplicates: 4, sources: [], reasons: {}, errors: [],
+      theirstack: { status: "cooldown" as const, credits_used: 0, credits_remaining: 310, returned: null },
+    };
+    const run = { status: "complete", trigger: "manual", checked: 17, added: 0, notices: [], details };
+    expect(runSummary(run)).toContain(
+      "17 checked · 0 new jobs · 11 outdated · 2 duplicates · 4 outdated and duplicate · TheirStack on cooldown · 0 credits used",
+    );
+    expect(runSummary({ ...run, details: { ...details, errors: ["Board unavailable"],
+      theirstack: { ...details.theirstack, status: "error", credits_used: null } } }))
+      .toMatch(/finished with problems.*TheirStack error · credits used unavailable/);
   });
 
   it("labels configured sources", () => {
