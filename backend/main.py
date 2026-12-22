@@ -20,6 +20,7 @@ from .analytics import Analytics, Baselines, Filters
 from .assistant import Assistant, Question
 from .backup import BackupError, BackupInfo, create_backup, list_backups, verify_backup
 from .budget import Balance, BudgetExceeded
+from .interview import GeneratePrep, InterviewWorkspace, MockAnswer, PrepNotes, Progress, SalaryPreferences
 from .discovery import Discovery, DiscoverySettings
 from .discovery_web import MAX_CENTS as SEARCH_MAX_CENTS
 from .documents import Approve, DocumentSettings, DocumentView, Documents, Revise, SetupConfirm, TemplateInfo
@@ -110,7 +111,7 @@ def duplicate_error():
 
 
 def create_app(db_path: Path | None = None, extractor: PostingExtractor | None = None,
-               renderer: Renderer | None = None, drafter=None, web=None, theirstack=None) -> FastAPI:
+               renderer: Renderer | None = None, drafter=None, web=None, theirstack=None, interview_coach=None) -> FastAPI:
     store = Store(db_path or default_db())
     inventory = Inventory(store)
     matching = Matching(store)
@@ -121,6 +122,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
     tracking = Tracking(store)
     assistant = Assistant(store, matching, tracking)
+    interview = InterviewWorkspace(store, matching, interview_coach)
     analytics = Analytics(store, matching, tracking, roles=lambda: families(discovery.settings()))
 
     async def cleanup_periodically():
@@ -253,6 +255,40 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     @app.post("/api/applications/{application_id}/prep")
     def prepare_interview(application_id: str):
         return tracking_call(lambda: assistant.prepare(application_id))
+
+    def interview_call(action):
+        try:
+            return action()
+        except KeyError as error:
+            raise HTTPException(404, "The saved job or interview question is unavailable.") from error
+        except BudgetExceeded as error:
+            raise HTTPException(429, str(error)) from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
+    @app.get("/api/jobs/{job_id}/interview")
+    def interview_workspace(job_id: str):
+        return interview_call(lambda: interview.workspace(job_id))
+
+    @app.post("/api/jobs/{job_id}/interview/generate")
+    def generate_interview(job_id: str, request: GeneratePrep):
+        return interview_call(lambda: interview.generate(job_id, request))
+
+    @app.put("/api/jobs/{job_id}/interview/notes")
+    def save_interview_notes(job_id: str, notes: PrepNotes):
+        return interview_call(lambda: interview.save_notes(job_id, notes))
+
+    @app.put("/api/jobs/{job_id}/interview/salary")
+    def save_interview_salary(job_id: str, targets: SalaryPreferences):
+        return interview_call(lambda: interview.save_salary(job_id, targets))
+
+    @app.put("/api/jobs/{job_id}/interview/questions/{question_id}")
+    def update_interview_progress(job_id: str, question_id: str, mark: Progress):
+        return interview_call(lambda: interview.progress(job_id, question_id, mark))
+
+    @app.post("/api/jobs/{job_id}/interview/attempts")
+    def practice_interview(job_id: str, answer: MockAnswer):
+        return interview_call(lambda: interview.attempt(job_id, answer))
 
     @app.get("/api/applications/{application_id}/documents/{revision_id}")
     def submitted_document(application_id: str, revision_id: int):

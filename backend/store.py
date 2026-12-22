@@ -11,7 +11,8 @@ from pydantic import BaseModel
 from .backup import create_backup
 from .fixtures import sample_jobs
 from .job_identity import Identity, conflicts, hard_conflicts, identify, same_job
-from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_discovery_summary, install_job_consolidation, remove_sample_jobs,
+from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_discovery_summary,
+                         install_interview_workspaces, install_job_consolidation, remove_sample_jobs,
                          install_phase_five, install_phase_four, install_phase_four_b, install_phase_three,
                          install_phase_two)
 from .screening import JobInput, Screening, screen
@@ -102,6 +103,8 @@ class Store:
             removed = remove_sample_jobs(db) if version < 9 and not self.seed_test_jobs else 0
             if version < 10:
                 install_discovery_summary(db)
+            if version < 11:
+                install_interview_workspaces(db)
             return removed
 
     def initialize_phase_one(self, db):
@@ -172,7 +175,8 @@ class Store:
                   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.job_id = j.id
                                   AND (d.action IN ('save', 'updated') OR trim(d.note) != ''))
                   AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.job_id = j.id)
-                  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)""",
+                  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)
+                  AND NOT EXISTS (SELECT 1 FROM interview_workspaces i WHERE i.job_id = j.id)""",
                 (now.isoformat(timespec="seconds"), (now - timedelta(days=days)).isoformat(timespec="seconds"))).rowcount
 
     def add(self, job: JobInput) -> Job:

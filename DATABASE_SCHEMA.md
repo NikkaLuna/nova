@@ -15,6 +15,8 @@ Implemented in schema 3 (Dec 18, 2026): `profile_items` (approved name, contact,
 
 Implemented in schema 6 (Dec 18, 2026, Phase 5): `applications`, `application_events`, `reminders` and `interview_prep` cover the planned applications, events and reminders. Removed events stay in the table with `removed_at`. The submitted document revisions are frozen as JSON on the application row.
 
+Schema 11 adds `interview_workspaces`, keyed to a saved job, with cached sections, practice status, mock attempts and private notes. This is part of normal verified SQLite backups. Per-installation interview salary preferences live in `settings`.
+
 Implemented in schema 5 (Dec 18, 2026, Phase 4B.1): original-publication bounds and evidence on `discovery_sources`, `discovery_boards` (boards found automatically) and `provider_credits` (TheirStack credits, watermark and returned IDs).
 
 Implemented in schema 4 (Dec 18, 2026, Phase 4): `discovery_runs` (slot, trigger, status, counts, notices, search usage audit) and `discovery_sources` (run, source URL, provider, job, employer URL, availability, snapshot, notes, usage attempt). They cover the planned runs, run_items and postings audit in a smaller form: grouping stays on `jobs`, and every source snapshot is kept per run.

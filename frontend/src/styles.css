@@ -314,6 +314,28 @@ details.advanced > summary { cursor: pointer; color: var(--muted); }
 .discovery-details { margin-top: 5px; }
 .discovery-details summary { cursor: pointer; width: fit-content; }
 .discovery-details ul { margin: 6px 0; padding-left: 18px; }
+
+.prep-workspace { display: grid; gap: 12px; }
+.prep-toolbar, .prep-section { padding: 16px 20px; }
+.prep-section { scroll-margin-top: 16px; }
+.prep-section > summary, .prep-question > summary { cursor: pointer; }
+.prep-section > summary { font-size: 1.18rem; }
+.prep-section summary .muted, .prep-question summary .muted { margin-left: 10px; font-size: 0.85rem; }
+.prep-workspace .job-actions, .prep-navigation { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.prep-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.prep-progress progress { accent-color: #a7baa9; }
+.prep-question { padding: 10px 14px; margin-top: 9px; }
+.prep-parts { display: grid; gap: 6px; }
+.prep-parts dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prep-parts dt { font-weight: 650; }
+.prep-parts pre { overflow: auto; margin: 4px 0; padding: 8px; border-radius: 5px; background: rgb(19 20 28 / 45%); }
+.prep-citation { border-left: 1px solid #a7baa9; padding-left: 10px; margin: 8px 0; overflow-wrap: anywhere; }
+.prep-spoken p { white-space: pre-line; }
+.prep-section textarea { width: 100%; min-height: 90px; }
+.prep-salary-fields { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.prep-salary-fields input { max-width: 150px; }
+.prep-mock, .prep-feedback, .prep-suggested { margin: 10px 0; }
+.prep-history { display: grid; gap: 7px; overflow-wrap: anywhere; }
 .discovery-settings form { display: grid; gap: 14px; align-items: start; }
 .discovery-settings fieldset { border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
 .discovery-settings .feed-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }

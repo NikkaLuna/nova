@@ -4,7 +4,9 @@ Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner
 
 Nova serves the local dashboard, discovered and manual jobs, screening, save/dismiss/restore, and decision history. New installations start with no jobs. Schema 9 removes confirmed legacy sample jobs after a verified backup. Nova matches manual postings automatically on inventory import and on posting creation or updates. Approval is optional for matching. Evaluations that cite unreviewed entries are provisional and rejected facts are excluded. Evaluation reuse and simulated budget protections remain in place.
 
-**Professional positioning.** Settings accepts an optional local profile for focus areas and salary targets. When enabled, Nova prioritizes verified professional accomplishments in résumé bullets, builds the summary from job-relevant evidence, and leads the cover letter with a relevant professional example. The expanded interview preparation requirements are deferred in DEVELOPMENT_PLAN.md. See README.md for the one-time import.
+**Professional positioning.** Settings accepts an optional local profile for focus areas and salary targets. When enabled, Nova prioritizes verified professional accomplishments in résumé bullets, builds the summary from job-relevant evidence, and leads the cover letter with a relevant professional example. The saved-job interview workspace uses the same positioning and verified evidence. See README.md for the one-time import.
+
+**Interview Prep.** Saved jobs have role-specific sections, progress, private notes, salary preferences and mock practice. Optional OpenAI coaching is explicit and uses the existing budget. The local path was verified on an isolated Cohere Health backup copy.
 
 The writing refinement synthesizes a professional summary, selects skills with verified professional evidence, and reallocates backend and AI résumé bullets toward the most relevant engagement. An optional newest-first engagement order is stored in the local positioning profile. The local letter can connect architecture, reliability and measured outcomes in distinct paragraphs.
 

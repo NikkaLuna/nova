@@ -45,6 +45,15 @@ The default analysis path makes no OpenAI requests. An optional extraction fallb
 - **Interviews.** This page lists interview dates from your timelines. **Prepare** builds a free, local prep sheet: likely questions, STAR prompts from your own inventory facts (never invented results), gaps to prepare for, practice problems, questions to ask and negotiation notes. Company research isn't included; the sheet says so.
 - **Ask Nova** (on Home) answers questions such as "Which job should I look at first?", "Compare the top two", "Show me the gaps" or "How are my applications going?" from your saved records, and links the records it used. It can't change anything and makes no paid calls.
 
+## Prepare for a saved job interview
+
+1. Open **Saved** and select **Interview Prep** on a job.
+2. Click **Generate Interview Preparation**. Open the sections to rehearse questions, review evidence and make a study plan. Use **Regenerate section** to refresh one section.
+3. Mark questions practiced or mastered, flag topics for study, and save notes. Under **Mock Interview**, choose a mode and submit an answer before opening the suggested answer. Your progress stays on this computer.
+4. Edit **Salary Negotiation → Edit salary preferences** if your goals change, then regenerate that section. The employer's advertised range stays separate from your targets.
+
+Local preparation and self-review are included. If Nova has an OpenAI key and the optional SDK, you can select **Use OpenAI for technical coaching and mock feedback** before generating or submitting. This uses the shared budget. It sends bounded posting and verified experience excerpts, and sends your response only for AI feedback you request. Private notes and evidence marked local-only stay on your computer.
+
 ## Find new jobs automatically (Phase 4)
 
 Nova looks for remote US jobs posted in the last 48 hours. It checks them with the employer where it can, removes duplicates, then screens and scores them. It never applies, signs in, emails or sends your profile anywhere.

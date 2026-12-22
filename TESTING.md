@@ -129,3 +129,9 @@ Phase 6 (tests/test_release.py, Dec 18, 2026):
 ## Discovery reporting
 
 - Manual and scheduled reports share persisted local outcomes. Check that an outdated duplicate is counted once, a successful zero-result run differs from an error, and the TheirStack cooldown spends zero credits. Reconstruct older runs from their audit rows only where the outcomes are supported. Opening the summary or expanding its details must use no provider calls.
+
+## Saved-job interview preparation
+
+- Saving or opening a job must create no AI request. Check explicit generation, section regeneration, cache reuse, the shared budget and structured output validation. The live provider is replaced by a fixture in automated tests.
+- Check the source and scope of every personal claim. Reject withheld facts, hide revoked facts, distinguish employer, client and portfolio, and keep notes local. The posting's compensation and local targets have separate labels.
+- In Edge, open preparation from a saved job. Submit an answer before revealing the suggested answer. Reload to verify progress and notes. Check the verified upgrade path and preservation of the existing application prep sheet. Validate real relevance in a copy of an existing backup with a genuine saved posting.

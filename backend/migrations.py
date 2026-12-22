@@ -1,5 +1,14 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 10
+CURRENT_VERSION = 11
+
+
+def install_interview_workspaces(db):
+    db.execute("""CREATE TABLE interview_workspaces (
+        job_id TEXT PRIMARY KEY REFERENCES jobs(id),
+        sections TEXT NOT NULL DEFAULT '{}', progress TEXT NOT NULL DEFAULT '{}',
+        attempts TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT ''
+    )""")
+    db.execute("PRAGMA user_version = 11")
 
 
 def install_discovery_summary(db):

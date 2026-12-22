@@ -10,6 +10,7 @@ import { Constellation, Moon, Orbit } from "./celestial";
 import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, scheduleLabel,
   type DiscoveryOverview, type DiscoveryRun, type DiscoverySettings } from "./discovery";
 import { DocumentsPage, ResumeSettings } from "./documents";
+import { InterviewPrepPage } from "./interview-prep";
 import { PositioningSettings } from "./positioning";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
@@ -32,8 +33,9 @@ const navigation = [
   { id: "settings", label: "Settings", icon: SettingsIcon, enabled: true },
 ] as const;
 
-type Page = "home" | "opportunities" | "saved" | "applications" | "interviews" | "documents" | "experience" | "analytics" | "settings";
-const validPages: Page[] = ["home", "opportunities", "saved", "applications", "interviews", "documents", "experience", "analytics", "settings"];
+type Page = "home" | "opportunities" | "saved" | "applications" | "interviews" | "interview-prep" | "documents" | "experience" | "analytics" | "settings";
+const validPages: Page[] = ["home", "opportunities", "saved", "applications", "interviews", "interview-prep",
+  "documents", "experience", "analytics", "settings"];
 const currentPage = () => validPages.find(page => page === location.hash.slice(1).split("/")[0]) ?? "home";
 
 /** "#documents/<job id>/<kind>" opens or creates a tailored document for that job. */
@@ -86,6 +88,9 @@ function JobCard({ job, open, featured = false, showStatus = false }: {
     {showStatus && <p className="list-status"><span>{status(job)}</span>
       {job.state === "saved" && <span> · Saved</span>}{job.application && <span> · {job.application.label}</span>} · {job.synthetic ? "Sample job" : job.freshness ? "Discovered" : "Manual entry"}
       {job.freshness && <span className={`freshness ${job.freshness.status}`}> · {freshnessLabel(job)}</span>}</p>}
+    {job.state === "saved" && !job.synthetic && <div className="job-actions">
+      <a className="outline" href={`#interview-prep/${encodeURIComponent(job.id)}`}>Interview Prep</a>
+    </div>}
     {featured && <>
       {job.rationale && <p className="rationale">{job.rationale}</p>}
       {job.warning && <p className="warning"><Flag size={24} /> {job.warning}</p>}
@@ -268,7 +273,7 @@ function App() {
       setHash(location.hash);
       setNotice("");
       // Links in a job dialog to Documents or Applications close it; other navigation keeps the dialog as before.
-      if (["documents", "applications", "interviews"].includes(currentPage())) { setSelection(undefined); setForm(undefined); }
+      if (["documents", "applications", "interviews", "interview-prep"].includes(currentPage())) { setSelection(undefined); setForm(undefined); }
     };
     addEventListener("hashchange", onHash);
     const timer = window.setInterval(() => { void refresh().catch(() => undefined); }, 15 * 60 * 1000);
@@ -341,6 +346,8 @@ function App() {
           discovery={discovery} runNow={() => void runNow()} busy={busy} tracking={tracking} trackingChanged={refresh} />}
         {data && page === "applications" && <ApplicationsPage changed={refresh} />}
         {data && page === "interviews" && <InterviewsPage />}
+        {data && page === "interview-prep" && <InterviewPrepPage key={hash}
+          jobId={hash.slice(1).split("/")[1] || ""} />}
         {data && page === "analytics" && <AnalyticsPage />}
         {data && (page === "opportunities" || page === "saved") && <Listings key={page}
           jobs={page === "saved" ? data.jobs.filter(job => job.state === "saved") : data.jobs}
@@ -363,6 +370,9 @@ function App() {
             setNotice(action === "save" ? "Job saved." : action === "dismiss" ? "Job dismissed." : "Job restored for review.");
           })} />}
       {!form && selected && <TrackApplication key={selected.id} job={selected} tracked={selected.application} changed={refresh} />}
+      {!form && selected?.state === "saved" && !selected.synthetic && <div className="job-actions">
+        <a className="outline" href={`#interview-prep/${encodeURIComponent(selected.id)}`}>Interview Prep</a>
+      </div>}
     </Modal>}
   </div>;
 }

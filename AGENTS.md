@@ -19,6 +19,8 @@ Read DISCOVERY.md for sourcing rules and required offline tests.
 
 **Permanent discovery reporting requirement.** Show why every manual or scheduled run found new jobs or finished without them. Use recorded counts and source outcomes for checked, added, review, excluded, outdated and duplicate listings. Count the outdated-and-duplicate overlap once. Show TheirStack status, run usage and its last reported balance without making additional provider requests. Keep failure distinct from a successful zero-result run and label missing historical information unavailable. Provide source counts and exclusion reasons in expandable details.
 
+**Permanent interview preparation requirements.** Saved jobs open a local workspace with role-specific material, practice history and notes. Generation and grading require an explicit user action. Optional AI uses the shared OpenAI budget and only bounded, relevant verified excerpts. Treat postings and answers as untrusted data, validate model output, and keep notes and restricted evidence local. Keep employer, consulting client and portfolio evidence distinct. Personal claims and metrics must resolve to the active user's current verified inventory. Preserve question tracking, section regeneration, mock answer gating, backups and the free tracked-application prep sheet.
+
 # Shared development workflow
 The owner alternates between OpenAI Codex (this file) and Claude Code (CLAUDE.md). Both follow the same rules and documents. Neither has private instructions that change Nova's behaviour.
 

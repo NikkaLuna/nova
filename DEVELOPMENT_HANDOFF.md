@@ -8,6 +8,12 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-22 · Saved-job interview preparation
+
+- Schema 11 adds a backed-up workspace per job. Saved opportunities open the workspace without starting generation. Local preparation uses verified inventory, positioning, the stored posting and cached compatibility assessment. Notes, practice marks and mock attempts persist. Existing tracked-application preparation remains available.
+- Optional OpenAI technical and system-design material and mock feedback reserve against the existing shared budget, take no automatic web actions and require explicit requests. The offline mock provides self-review prompts.
+- A local run against a backup copy of the genuine saved Cohere Health AI Engineer II posting generated seven sections and 36 prompts with ten verified citations. It kept consulting clients distinct from Tekletics and separated portfolio evidence. Thirty focused backend tests, the production build and the Edge saved-job and mock interview flow passed. No live database mutation or provider call was used for development validation.
+
 ## 2026-12-22 · Explain discovery outcomes
 
 - Schema 10 stores per-run outcomes and provider status in `discovery_runs.summary`. The dashboard uses the existing discovery response and provider ledger. Both the Windows runner and manual discovery use the same reporting path.
