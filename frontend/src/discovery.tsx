@@ -59,6 +59,9 @@ interface RunDetails extends Dispositions {
   sources: (Dispositions & { name: string; checked: number | null; added: number | null })[];
   reasons: Record<string, number> | null;
   errors: string[];
+  outlook?: { emails_checked: number; alerts_identified: number; listings_extracted: number;
+    duplicates_skipped: number; outdated_skipped: number; jobs_needing_review: number;
+    emails_already_processed: number; errors: number } | null;
   theirstack: {
     status: "successful" | "cooldown" | "disabled" | "budget_limit" | "error" | "not_searched" | "unavailable";
     credits_used: number | null;
@@ -81,6 +84,7 @@ export interface Credits {
 export interface DiscoveryOverview {
   settings: DiscoverySettings;
   last_run: DiscoveryRun | null;
+  outlook_run?: DiscoveryRun | null;
   review: ReviewLink[];
   search_max_cents: number;
   theirstack_key?: boolean;
@@ -172,7 +176,7 @@ export function discoveryLabel(overview?: DiscoveryOverview) {
 
 const triggers: Record<string, string> = {
   manual: "Run now", morning: "Morning run", afternoon: "Afternoon run", weekly: "Weekly run", catch_up: "Catch-up run",
-  hourly: "Free check",
+  hourly: "Free check", outlook_manual: "Outlook check", outlook_scheduled: "Scheduled Outlook check",
 };
 
 const theirstackStatuses: Record<RunDetails["theirstack"]["status"], string> = {
@@ -207,6 +211,14 @@ export function runSummary(run: DiscoveryRun | null | undefined): string {
     run.checked === undefined ? "checked count unavailable" : `${run.checked} checked`, found];
   if (details) {
     parts.push(...dispositionParts(details));
+    if (details.outlook) {
+      const mail = details.outlook;
+      parts.push(`${mail.emails_checked} emails checked`, `${mail.alerts_identified} job alerts identified`,
+        `${mail.listings_extracted} listings extracted`);
+      if (mail.jobs_needing_review) parts.push(`${mail.jobs_needing_review} Outlook jobs need review`);
+      if (mail.errors) parts.push(`${mail.errors} mailbox ${mail.errors === 1 ? "error" : "errors"}`);
+      return parts.join(" · ") + ".";
+    }
     parts.push(theirstackStatuses[details.theirstack.status]);
     const { credits_used, credits_remaining } = details.theirstack;
     parts.push(credits_used === null ? "credits used unavailable" : `${credits_used} credits used`);
@@ -223,19 +235,29 @@ export function creditLine(credits?: Credits) {
 }
 
 export function DiscoveryStatus({ overview }: { overview?: DiscoveryOverview }) {
-  const run = overview?.last_run;
+  return <>
+    <RunStatus run={overview?.last_run} />
+    {overview?.outlook_run && <RunStatus run={overview.outlook_run} />}
+  </>;
+}
+
+export function RunStatus({ run }: { run?: DiscoveryRun | null }) {
   const details = run?.details;
   const notices = [...new Set([...(run?.notices ?? []), ...(details?.errors ?? [])])];
   return <div className="discovery-status">
     <p role="status">{runSummary(run)}</p>
     {(details || notices.length > 0) && <details className="discovery-details">
-      <summary>Discovery details</summary>
+      <summary>{details?.outlook ? "Outlook discovery details" : "Discovery details"}</summary>
       {!!details?.sources.length && <ul>{details.sources.map(source => <li key={source.name}>
         <strong>{source.name}</strong> · {source.checked === null ? "checked count unavailable" : `${source.checked} checked`}
         {source.added !== null && ` · ${source.added} new`}
         {dispositionParts(source).map(part => ` · ${part}`).join("")}
         {dispositionLabels.some(([key]) => source[key] === null) && " · Some outcomes unavailable"}
       </li>)}</ul>}
+      {details?.outlook && <p>
+        {details.outlook.duplicates_skipped} duplicate listings skipped · {details.outlook.outdated_skipped} other outdated listings skipped
+        {details.outlook.emails_already_processed > 0 && ` · ${details.outlook.emails_already_processed} emails already processed`}
+      </p>}
       {details?.theirstack.returned != null && <p>TheirStack returned {details.theirstack.returned} listings before local checks.</p>}
       {details?.theirstack.status === "not_searched" && <p>This run did not record why TheirStack was skipped.
         {details.theirstack.last_balance_at && ` Last reported balance ${centralDate(details.theirstack.last_balance_at)}.`}</p>}

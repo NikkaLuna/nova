@@ -12,6 +12,7 @@ import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, sc
 import { DocumentsPage, ResumeSettings } from "./documents";
 import { InterviewPrepPage } from "./interview-prep";
 import { PositioningSettings } from "./positioning";
+import { OutlookSettingsPanel } from "./outlook";
 import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
 import { ApplicationsPage, AskNova, FollowUps, InterviewsPage, TrackApplication, upcomingInterviews, type TrackingOverview } from "./tracking";
@@ -219,6 +220,7 @@ function Settings({ data, change, busy, discovery, discoveryChanged, refresh }: 
       </dl>
     </section>
     <DiscoverySettingsPanel overview={discovery} changed={discoveryChanged} />
+    <OutlookSettingsPanel changed={discoveryChanged} />
     <PositioningSettings changed={refresh} />
     <ResumeSettings />
     <SimulatedBudget />

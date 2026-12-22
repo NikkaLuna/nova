@@ -1,5 +1,13 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 12
+CURRENT_VERSION = 13
+
+
+def install_outlook_discovery(db):
+    db.execute("""CREATE TABLE outlook_processed (
+        mailbox TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('message', 'listing')),
+        identifier TEXT NOT NULL, PRIMARY KEY (mailbox, kind, identifier)
+    )""")
+    db.execute("PRAGMA user_version = 13")
 
 
 def recover_discovery_origins(db):

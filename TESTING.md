@@ -137,3 +137,9 @@ Phase 6 (tests/test_release.py, Dec 18, 2026):
 - Saving or opening a job must create no AI request. Check explicit generation, section regeneration, cache reuse, the shared budget and structured output validation. The live provider is replaced by a fixture in automated tests.
 - Check the source and scope of every personal claim. Reject withheld facts, hide revoked facts, distinguish employer, client and portfolio, and keep notes local. The posting's compensation and local targets have separate labels.
 - In Edge, open preparation from a saved job. Submit an answer before revealing the suggested answer. Reload to verify progress and notes. Check the verified upgrade path and preservation of the existing application prep sheet. Validate real relevance in a copy of an existing backup with a genuine saved posting.
+
+## Outlook job-alert discovery
+
+- Use synthetic forwarded and direct alerts in automated tests. Verify multiple listings per email, blank posting date, stale and duplicate suppression, ignored activation mail, protected URL handling, remote screening and local intake.
+- Simulate interrupted Graph paging, repeated messages, restart, overlapping checks and missed scheduled slots. Advance the checkpoint only after a complete inbox check. Test separate Central-time schedules and no employer-board, TheirStack or OpenAI requests from an Outlook-only run.
+- Verify that Graph uses only GET for inbox access, follows pagination only within the Graph inbox, and uses silent refresh for a cached session. On Windows verify that the same user can read the encrypted cache from another process. Real mailbox and Task Scheduler checks require authorizing the dedicated mailbox first.

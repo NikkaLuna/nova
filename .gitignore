@@ -13,6 +13,9 @@ playwright-report/
 *.db*
 *.v1.bak
 *.backup-tmp
+*.dpapi
+*.dpapi.new
+*.dpapi.lockfile
 Nova-*-Master-Inventory.*
 *.log
 backups/

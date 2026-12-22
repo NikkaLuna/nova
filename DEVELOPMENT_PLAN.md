@@ -101,7 +101,7 @@ A simpler interface that still depends on entering employers by hand does not me
 
 Outstanding decisions (owner), as originally listed:
 - **LinkedIn, Indeed and Dice access.** DISCOVERY.md forbids scraping restricted platforms and using login sessions. Choose how to reach these sites: through their alert emails, a licensed aggregator API that carries their listings, or index-only leads verified against the employer.
-- **Job-alert email.** AGENTS.md and DISCOVERY.md keep email out of Nova ("no Graph or Outlook setup", "keep the employer correspondence inbox outside Nova"). Alert ingestion therefore needs an explicit exception. One option is a dedicated alerts-only mailbox, read-only and separate from employer correspondence, reached either by forwarding or by a narrowly scoped connection. The owner needs to choose the mailbox and the access method.
+- **Job-alert email.** The owner approved a dedicated personal Outlook mailbox for alert intake only. Connect with delegated Mail.Read and opt into the independent Windows schedule. Employer correspondence remains outside Nova. The first genuine check and silent authentication validation require the owner's Entra registration and Microsoft sign-in.
 - **Aggregator APIs.** Choose candidates and a spending limit. Any recurring fee needs owner approval; today's budget is $1 a day and $30 a month for OpenAI only.
 - **Wider employer coverage.** Requirement 11 settles the direction: boards are found automatically. Still open: how many boards Nova may track before it starts dropping low-yield ones, and whether to seed the list with a curated starter set.
 - **Free-source frequency.** Choose a cadence. Hourly during working hours is one option; each source's rate limits and terms also apply.

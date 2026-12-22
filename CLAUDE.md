@@ -14,6 +14,7 @@ The document requirements in AGENTS.md and TESTING.md apply to every change that
 3. Check `git status` and inspect the code you will touch.
 
 ## Claude-specific notes
+- Preserve the dedicated Outlook alerts-only exception in AGENTS.md. Keep Graph read-only, use delegated Mail.Read and encrypted local token storage, preserve independent schedules and checkpoint replay, and keep email receipt dates separate from posting dates. Keep employer correspondence out of Nova.
 - Preserve the permanent interview preparation requirements in AGENTS.md. Saved-job preparation is explicit, cached and locally persistent. Keep employer, client and portfolio evidence separate, keep answers hidden until a mock attempt is submitted, and preserve the shared OpenAI budget and existing free preparation sheet.
 - Preserve the permanent discovery reporting requirement in AGENTS.md. Manual and scheduled summaries must show recorded outcomes, a separate outdated-and-duplicate count, provider status and credits, and expandable source and exclusion details. Report errors and unavailable historical data explicitly. The summary makes no extra provider calls.
 - Each confirmed job opportunity appears once across all sources and manual intake. Deduplicate before evaluation, preserve all associated user data and keep distinct openings separate. Follow the shared deduplication checks in TESTING.md.

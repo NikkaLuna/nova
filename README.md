@@ -177,6 +177,35 @@ If Nova runs on a different port, add `-Port <number>` so the script can confirm
 
 ## Diagnose or run tests
 
+### Connect the dedicated Outlook job-alert mailbox
+
+Keep employer correspondence in a separate mailbox. Forward job alerts inline if needed. Nova reads the dedicated **Inbox** with delegated **Mail.Read** and never changes messages.
+
+1. If needed, install the optional Microsoft packages in Nova's existing virtual environment. Run this from the project folder and restart Nova normally.
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -r .\requirements-outlook.txt
+   ```
+
+2. In the [Microsoft Entra admin center](https://entra.microsoft.com/), go to **App registrations → New registration**. Name the app **Nova**. Choose an account type that includes personal Microsoft accounts. Copy the **Application (client) ID** from **Overview**. Nova is a public client and needs no client secret.
+3. Under **Authentication → Add a platform → Mobile and desktop applications**, register **http://localhost**. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions**, add **Mail.Read**. Remove the default **User.Read** if this app will only serve Nova. [Microsoft desktop app registration](https://learn.microsoft.com/en-us/azure/active-directory/develop/scenario-desktop-app-registration)
+4. In Nova **Settings → Outlook job alerts**, enter the dedicated Outlook address and the Application (client) ID. Save settings, click **Connect Outlook**, sign in to the dedicated mailbox in the Microsoft browser window, and grant read-only mail access. Click **Test connection**. To exercise the saved session from a new process, run:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m backend.runner outlook-test
+   ```
+
+5. Click **Check job alerts now** for one mailbox-only check. It starts with the previous 48 hours of mail by default. Later checks resume from the saved checkpoint, even after downtime. A posting date that is absent from the alert remains unverified.
+6. To check automatically, enable automatic Outlook discovery in Settings and register only its task while signed in to the same Windows user:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Register-NovaTasks.ps1 -Action Register -OutlookOnly
+   ```
+
+   The default is daily at 8:30 AM Central. The Windows task can run with the dashboard closed while this Windows user is signed in. Run the script with `-Action Status -OutlookOnly` to inspect it. **Disconnect Outlook** removes the local token cache. If Microsoft revokes the session, reconnect in Settings. Backups preserve settings and ingestion history. Sign in again after restoring on another Windows account.
+
+Parsing handles explicit public job links with recognizable inline HTML or text context. Opaque tracking links, attached messages and unsupported formats stay in Outlook for manual review.
+
 To see the local service status, build status, database path, latest backup, scheduled tasks, key status and the last discovery run, run this from a second PowerShell window. It also runs a read-only **privacy check**. The check looks for API keys or private files (databases, résumés, logs) in what Git tracks, in Nova's log and in your backups. It names the files involved, never the secret itself. You can run it alone with `.\.venv\Scripts\python.exe -m backend.privacy`.
 
 ```powershell

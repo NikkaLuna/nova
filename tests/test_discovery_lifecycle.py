@@ -211,6 +211,7 @@ def test_upgrade_recovers_audited_legacy_intake_and_keeps_ambiguous_manual_jobs(
     store.initialize()
     old = datetime.now(UTC).replace(microsecond=0) - timedelta(days=4)
     with store.connect(write=True) as db:
+        db.execute("DROP TABLE outlook_processed")
         db.execute("PRAGMA user_version = 11")
         for run_id in (1, 2, 3):
             start = old + timedelta(minutes=run_id)

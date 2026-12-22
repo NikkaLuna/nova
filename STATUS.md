@@ -1,5 +1,7 @@
 # Nova status
 
+**Outlook job alerts.** The dedicated mailbox settings and separate daily 8:30 AM Central schedule are installed. Outlook is disconnected and automatic mailbox discovery stays off until the owner registers the Entra app, signs in and opts into the Windows task. The existing discovery schedule and budget are unchanged.
+
 Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner's functional review. **Phase 4B.1 is provisionally approved; 4B.2 measurement continues.** **The core roadmap (Phases 1–6) is complete. Phases 5 and 6 are provisionally approved, and Nova is in stabilization and real-world evaluation.** RELEASE_NOTES.md lists owner checks, optional services, limitations and future enhancements. The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
 
 Nova serves the local dashboard, discovered and manual jobs, screening, save/dismiss/restore, and decision history. New installations start with no jobs. Schema 9 removes confirmed legacy sample jobs after a verified backup. Nova matches manual postings automatically on inventory import and on posting creation or updates. Approval is optional for matching. Evaluations that cite unreviewed entries are provisional and rejected facts are excluded. Evaluation reuse and simulated budget protections remain in place.

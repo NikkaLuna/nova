@@ -34,7 +34,8 @@ class RunSummary:
         return self.sources.setdefault(name, Counts())
 
     def record(self, finding, screening, *, outdated, duplicate, added):
-        counts = self.source(finding.provider.split(" · ", 1)[0])
+        provider = finding.provider
+        counts = self.source(provider if provider.startswith("Outlook · ") else provider.split(" · ", 1)[0])
         counts.checked += 1
         counts.added += added
         if outdated and duplicate:
@@ -137,7 +138,7 @@ def run_details(db, run):
         used = 0
     return {
         **totals, "sources": [{"name": name, **counts} for name, counts in sorted(sources.items())],
-        "reasons": details["reasons"], "errors": details["errors"],
+        "reasons": details["reasons"], "errors": details["errors"], "outlook": details.get("outlook"),
         "theirstack": {"status": status, "credits_used": used, "credits_remaining": remaining,
                        "returned": credits[1] if credits[0] else None,
                        "last_balance_at": balance["recorded_at"] if balance is not None else None},

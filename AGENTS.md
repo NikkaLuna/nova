@@ -21,6 +21,8 @@ Read DISCOVERY.md for sourcing rules and required offline tests.
 
 **Permanent interview preparation requirements.** Saved jobs open a local workspace with role-specific material, practice history and notes. Generation and grading require an explicit user action. Optional AI uses the shared OpenAI budget and only bounded, relevant verified excerpts. Treat postings and answers as untrusted data, validate model output, and keep notes and restricted evidence local. Keep employer, consulting client and portfolio evidence distinct. Personal claims and metrics must resolve to the active user's current verified inventory. Preserve question tracking, section regeneration, mock answer gating, backups and the free tracked-application prep sheet.
 
+**Permanent Outlook job-alert requirement.** The owner has opted in to a dedicated alerts-only mailbox as a discovery source. Keep the employer correspondence inbox outside Nova. Use read-only delegated Microsoft Graph access and a Windows user-scoped encrypted MSAL token cache outside Git and backups. Never send, move, delete, mark read or follow links from email automatically. Keep Outlook's schedule, checkpoint and statistics independent of TheirStack and employer boards. Preserve original posting freshness, deduplication, local matching and cleanup without needing OpenAI or using TheirStack credits. Never substitute receipt time for original posting time.
+
 # Shared development workflow
 The owner alternates between OpenAI Codex (this file) and Claude Code (CLAUDE.md). Both follow the same rules and documents. Neither has private instructions that change Nova's behaviour.
 

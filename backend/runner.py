@@ -13,6 +13,8 @@ from pathlib import Path
 
 from .backup import BackupError, scheduled_backup
 from .discovery import Discovery
+from .outlook import OutlookDiscovery
+from .outlook_graph import OutlookError
 from .store import Store, default_db
 
 
@@ -35,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     discover = commands.add_parser("discover", help="Run job discovery")
     discover.add_argument("--scheduled", action="store_true", help="Run only if a scheduled slot is due")
+    outlook = commands.add_parser("outlook", help="Read job alerts from the dedicated Outlook inbox")
+    outlook.add_argument("--scheduled", action="store_true", help="Run only if an Outlook slot is due")
+    commands.add_parser("outlook-test", help="Verify silent Outlook authentication without processing job alerts")
     commands.add_parser("backup", help="Create the daily verified backup and rotate scheduled backups")
     args = parser.parse_args(argv)
     db_path = args.db or default_db()
@@ -51,12 +56,17 @@ def main(argv: list[str] | None = None) -> int:
         else:
             store = Store(db_path)
             store.initialize()
-            result = Discovery(store).run(scheduled=args.scheduled)
-            if args.scheduled and result["status"] in {"up_to_date", "disabled"}:
+            if args.command == "outlook-test":
+                OutlookDiscovery(store).test_connection()
+                print("Outlook inbox access verified with the cached Windows user session.")
                 return 0
-            message = (f"discover: {result['status']} checked {result.get('checked', 0)} added {result.get('added', 0)}"
+            source = OutlookDiscovery(store) if args.command == "outlook" else Discovery(store)
+            result = source.run(scheduled=args.scheduled)
+            if args.scheduled and result["status"] in {"up_to_date", "disabled", "running"}:
+                return 0
+            message = (f"{args.command}: {result['status']} checked {result.get('checked', 0)} added {result.get('added', 0)}"
                        + "".join(f" | {notice}" for notice in result.get("notices") or []))
-    except (BackupError, OSError, RuntimeError, sqlite3.Error) as error:
+    except (BackupError, OutlookError, OSError, RuntimeError, sqlite3.Error) as error:
         log(db_path, f"{args.command}: failed: {error}")
         print(f"{args.command} failed: {error}", file=sys.stderr)
         return 1

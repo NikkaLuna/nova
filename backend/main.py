@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,6 +29,8 @@ from .evidence import Evaluation, EvaluationSummary
 from .inventory import AddFact, DEMO, Fact, Inventory, InventoryImport, Review
 from .inventory_markdown import MarkdownInventory, parse_markdown_inventory
 from .openai_extraction import OptionalExtraction
+from .outlook import OutlookDiscovery, OutlookSettings
+from .outlook_graph import OutlookError
 from .posting_extraction import PostingExtractor
 from .positioning import KEY as POSITIONING_KEY, Positioning, load_positioning
 from .profile import Edit as ProfileEdit, NewItem, ProfileItem, Review as ProfileReview, json_suggestions, markdown_suggestions
@@ -111,13 +113,15 @@ def duplicate_error():
 
 
 def create_app(db_path: Path | None = None, extractor: PostingExtractor | None = None,
-               renderer: Renderer | None = None, drafter=None, web=None, theirstack=None, interview_coach=None) -> FastAPI:
+               renderer: Renderer | None = None, drafter=None, web=None, theirstack=None, interview_coach=None,
+               outlook_auth=None, outlook_inbox=None) -> FastAPI:
     store = Store(db_path or default_db())
     inventory = Inventory(store)
     matching = Matching(store)
     postings = extractor or PostingExtractor()
     optional_ai = OptionalExtraction(matching.budget)
     discovery = Discovery(store, matching, postings, web, theirstack)
+    outlook = OutlookDiscovery(store, outlook_auth, outlook_inbox)
     documents = Documents(store, matching.budget, renderer=renderer or WordRenderer(), drafter=drafter,
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
     tracking = Tracking(store)
@@ -190,6 +194,41 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     @app.get("/api/discovery/report")
     def discovery_report():
         return discovery.report()
+
+    def outlook_local_action(request: Request):
+        origin = request.headers.get("origin")
+        if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+            raise HTTPException(403, "Open Nova locally to change or check Outlook discovery.")
+
+    def outlook_call(action):
+        try:
+            return action()
+        except OutlookError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.get("/api/outlook")
+    def outlook_overview():
+        return outlook.overview()
+
+    @app.put("/api/outlook/settings", dependencies=[Depends(outlook_local_action)])
+    def outlook_settings(settings: OutlookSettings):
+        return outlook_call(lambda: outlook.configure(settings))
+
+    @app.post("/api/outlook/connect", dependencies=[Depends(outlook_local_action)])
+    def outlook_connect():
+        return outlook_call(outlook.connect)
+
+    @app.post("/api/outlook/disconnect", dependencies=[Depends(outlook_local_action)])
+    def outlook_disconnect():
+        return outlook_call(outlook.disconnect)
+
+    @app.post("/api/outlook/test", dependencies=[Depends(outlook_local_action)])
+    def outlook_test():
+        return outlook_call(outlook.test_connection)
+
+    @app.post("/api/outlook/run", dependencies=[Depends(outlook_local_action)])
+    def outlook_run():
+        return outlook_call(outlook.run)
 
     @app.post("/api/discovery/run")
     def run_discovery():

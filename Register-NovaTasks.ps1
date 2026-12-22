@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Status', 'Register', 'Unregister')][string]$Action = 'Status',
-    [switch]$Approve
+    [switch]$Approve,
+    [switch]$OutlookOnly
 )
 
 # Opt-in Windows scheduling for Nova. Nothing is registered unless you run -Action Register and confirm.
@@ -12,7 +13,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $Folder = '\Nova\'
-$Names = @('Nova Discovery', 'Nova Backup')
+$Names = if ($OutlookOnly) { @('Nova Outlook') } elseif ($Action -eq 'Status') {
+    @('Nova Discovery', 'Nova Backup', 'Nova Outlook')
+} else { @('Nova Discovery', 'Nova Backup') }
 
 function Show-NovaTasks {
     foreach ($Name in $Names) {
@@ -57,8 +60,12 @@ if ((Get-TimeZone).Id -ne 'Central Standard Time') {
     Write-Warning 'Discovery uses Central time. The backup trigger starts at 6:30 PM in this PC’s time zone.'
 }
 if (-not $Approve) {
-    Write-Host 'This registers Nova Discovery (using your schedule in Settings) and Nova Backup (6:30 PM).'
-    Write-Host 'Paid web search runs only if you turned it on in Settings > Discovery.'
+    if ($OutlookOnly) {
+        Write-Host 'This registers only Nova Outlook, which uses the dedicated mailbox schedule in Settings.'
+    } else {
+        Write-Host 'This registers Nova Discovery (using your schedule in Settings) and Nova Backup (6:30 PM).'
+        Write-Host 'Paid web search runs only if you turned it on in Settings > Discovery.'
+    }
     $Answer = Read-Host 'Type REGISTER to continue'
     if ($Answer -cne 'REGISTER') {
         Write-Host 'Cancelled. Nothing was registered.'
@@ -75,6 +82,10 @@ $ScheduleCheck = New-ScheduledTaskTrigger -Daily -At '12:00AM'
 $ScheduleCheck.Repetition = (New-ScheduledTaskTrigger -Once -At '12:00AM' -RepetitionInterval (New-TimeSpan -Minutes 5) `
     -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
 $Tasks = @{
+    'Nova Outlook' = @{
+        Arguments = "-m backend.runner$DbArgument outlook --scheduled"
+        Triggers = @($ScheduleCheck)
+    }
     'Nova Discovery' = @{
         Arguments = "-m backend.runner$DbArgument discover --scheduled"
         Triggers = @($ScheduleCheck)

@@ -21,6 +21,7 @@ def test_upgrade_removes_only_confirmed_samples_after_verified_backup(tmp_path, 
     discovered = JobInput(title="Developer", company="Another Employer", description="Maintain software.")
     now = timestamp()
     with store.connect(write=True) as db:
+        db.execute("DROP TABLE outlook_processed")
         db.execute("DROP TABLE interview_workspaces")
         db.execute("ALTER TABLE discovery_runs DROP COLUMN summary")
         db.execute("PRAGMA user_version = 8")

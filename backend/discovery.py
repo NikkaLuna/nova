@@ -180,7 +180,8 @@ class Discovery:
     def overview(self):
         config = self.settings()
         with self.store.connect() as db:
-            run = db.execute("SELECT * FROM discovery_runs ORDER BY id DESC LIMIT 1").fetchone()
+            run = db.execute("SELECT * FROM discovery_runs WHERE trigger NOT IN ('outlook_manual', 'outlook_scheduled') ORDER BY id DESC LIMIT 1").fetchone()
+            outlook = db.execute("SELECT * FROM discovery_runs WHERE trigger IN ('outlook_manual', 'outlook_scheduled') ORDER BY id DESC LIMIT 1").fetchone()
             review = [dict(row) for row in db.execute("""SELECT s.url, s.provider, s.notes, s.availability
                 FROM discovery_sources s WHERE s.availability = 'review' AND s.run_id = (
                     SELECT MAX(last.run_id) FROM discovery_sources last
@@ -188,10 +189,11 @@ class Discovery:
                 ORDER BY s.run_id DESC, s.url LIMIT 20""")]
             boards = db.execute("SELECT COUNT(*) FROM discovery_boards WHERE origin = 'auto'").fetchone()[0]
             last_run = self.run_info(db, run)
+            outlook_run = self.run_info(db, outlook)
         for item in review:
             item["notes"] = json.loads(item["notes"])
         next_run = next(config.automatic.slots(datetime.now(UTC), future=True), None)
-        return {"settings": config, "last_run": last_run, "review": review, "next_run_at": iso(next_run),
+        return {"settings": config, "last_run": last_run, "outlook_run": outlook_run, "review": review, "next_run_at": iso(next_run),
                 "theirstack_key": self.theirstack.available(), "auto_boards": boards, "credits": self.credits()}
 
     def sources(self, job_id):
@@ -229,7 +231,8 @@ class Discovery:
                        WHERE r.started_at >= ?""", (since,)).fetchall()
             boards = dict(db.execute("SELECT origin, COUNT(*) FROM discovery_boards GROUP BY origin").fetchall())
         for row in rows:
-            family = ("TheirStack" if row["provider"] == "TheirStack" else "Web search"
+            family = ("Outlook" if row["provider"].startswith("Outlook · ") else
+                      "TheirStack" if row["provider"] == "TheirStack" else "Web search"
                       if row["provider"].startswith("Web search") else "Employer boards")
             item = families.setdefault(family, {"source": family, "found": 0, "jobs": set(), "qualified": 0,
                                                 "unverified": 0, "stale": 0, "unavailable": 0, "latency": []})
@@ -558,7 +561,8 @@ class Discovery:
                     # Only the latest due slot may run after downtime, with no backlog replay.
                     slot = due.astimezone(CENTRAL).isoformat()
                     if db.execute("SELECT 1 FROM discovery_runs WHERE slot = ?", (slot,)).fetchone():
-                        last = db.execute("SELECT MAX(started_at) FROM discovery_runs WHERE status != 'running'").fetchone()[0]
+                        last = db.execute("""SELECT MAX(started_at) FROM discovery_runs WHERE status != 'running'
+                                             AND trigger NOT IN ('outlook_manual', 'outlook_scheduled')""").fetchone()[0]
                         hours = config.free_check_hours
                         if not (schedule.frequency in {"daily", "twice_daily"} and hours and boards
                                 and now.astimezone(CENTRAL).weekday() in schedule.weekdays

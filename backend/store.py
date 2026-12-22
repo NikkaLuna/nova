@@ -13,7 +13,8 @@ from .backup import create_backup
 from .fixtures import sample_jobs
 from .job_identity import Identity, conflicts, hard_conflicts, identify, same_job
 from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_discovery_summary,
-                         install_interview_workspaces, install_job_consolidation, recover_discovery_origins, remove_sample_jobs,
+                         install_interview_workspaces, install_job_consolidation, install_outlook_discovery,
+                         recover_discovery_origins, remove_sample_jobs,
                          install_phase_five, install_phase_four, install_phase_four_b, install_phase_three,
                          install_phase_two)
 from .screening import JobInput, Screening, screen
@@ -108,6 +109,8 @@ class Store:
                 install_interview_workspaces(db)
             if version < 12:
                 recover_discovery_origins(db)
+            if version < 13:
+                install_outlook_discovery(db)
             return removed
 
     def initialize_phase_one(self, db):

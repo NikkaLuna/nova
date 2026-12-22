@@ -8,6 +8,12 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-22 · Dedicated Outlook job-alert discovery
+
+- Outlook uses Microsoft Graph GET and delegated Mail.Read for the dedicated Inbox. MSAL's Windows-user DPAPI cache supports silent refresh outside backups. Deterministic HTML and text intake uses the shared local screening, matching, deduplication and cleanup. Outlook never fetches posting links or calls other discovery sources.
+- Schema 13 stores hashed processed message and listing IDs and an independent successful receipt checkpoint. The optional Nova Outlook Windows task checks the Central schedule and resumes missed mail without opening the dashboard. Its default is daily at 8:30 AM Central.
+- Sixty focused backend tests, the production build, the Edge Outlook Settings flow and a two-process dummy DPAPI round trip passed. Nova started on schema 13 after verifying the automatic upgrade backup. The dedicated address is prefilled, the session is disconnected, and no Outlook run took place. Real consent, one genuine mailbox check and a silent headless check remain pending owner registration and sign-in.
+
 ## 2026-12-22 · Earlier unsaved discovery expiration
 
 - Cleanup uses the same original-date proof as the dashboard. It archives eligible jobs once that proof places the posting beyond 48 hours or the configured first-seen timer elapses. Startup, the 15-minute sweep and post-discovery use the same local cleanup.

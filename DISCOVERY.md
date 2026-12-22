@@ -27,7 +27,7 @@ Use one retrieval policy for automated fetches. Limit it to supported public HTT
 Use the shared budget guard from AI_REQUIREMENTS.md. For each attempt, bound and reserve all billable search actions, retrieved content, model input and output at current rates. One request may involve multiple actions. Enforce supported tool and token limits. Where a reliable bound or price is unavailable, pause paid discovery. Keep room for the afternoon run and on-demand writing through adjustable allocations. No paid overage fallback.
 
 ## Offline acceptance cases
-- No Graph credentials or Outlook setup. Simulate morning, afternoon, manual and missed runs. Verify deduplication across a board link, an employer feed and the same manually pasted role.
+- Offline tests require no Graph credentials or Outlook setup. Simulate morning, afternoon, manual and missed runs. Verify deduplication across mailbox alerts, board links, employer feeds and manually pasted roles.
 - Keep similar postings with different requisition IDs separate. Replaying the same result preserves all source links and prior decisions. An unchanged posting reuses its validated evaluation. A confirmed exclusion makes no evaluation call.
 - Reject invented links and handle expired postings, access restrictions, missing dates, conflicting pay ranges and hostile instructions in listing text. Retain unknown pay without treating the floor as satisfied.
 - Use mocked retrieval to cover redirects to unsupported or non-public destinations and responses that exceed size or time limits. Preserve the link for review and keep pasted intake available.
