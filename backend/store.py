@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from .backup import create_backup
 from .fixtures import sample_jobs
 from .job_identity import Identity, conflicts, hard_conflicts, identify, same_job
-from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_job_consolidation,
+from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_job_consolidation, remove_sample_jobs,
                          install_phase_five, install_phase_four, install_phase_four_b, install_phase_three,
                          install_phase_two)
 from .screening import JobInput, Screening, screen
@@ -48,6 +48,8 @@ class Job(JobInput):
 
 
 class Store:
+    seed_test_jobs = False
+
     def __init__(self, path: Path):
         self.path = path
 
@@ -71,7 +73,7 @@ class Store:
         with self.connect(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == CURRENT_VERSION:
-                return
+                return 0
             if version > CURRENT_VERSION:
                 raise RuntimeError("This database version is unsupported by Nova.")
             if version == 0:
@@ -97,6 +99,9 @@ class Store:
             if version < 8:
                 install_job_consolidation(db)
                 self.consolidate_duplicates(db)
+            removed = remove_sample_jobs(db) if not self.seed_test_jobs else 0
+            db.execute("PRAGMA user_version = 9")
+            return removed
 
     def initialize_phase_one(self, db):
         db.execute("""CREATE TABLE jobs (
@@ -113,9 +118,10 @@ class Store:
         db.executemany("INSERT INTO settings VALUES (?, ?)", [
             ("first_name", "Andrea"), ("mode", "active"), ("seeded_at", timestamp()),
         ])
-        for job_id, job, score, rationale, warning, state in sample_jobs():
-            self.insert(db, job_id, job, synthetic=True, score=score,
-                        rationale=rationale, warning=warning, state=state)
+        if self.seed_test_jobs:
+            for job_id, job, score, rationale, warning, state in sample_jobs():
+                self.insert(db, job_id, job, synthetic=True, score=score,
+                            rationale=rationale, warning=warning, state=state)
         db.execute("PRAGMA user_version = 1")
 
     def insert(self, db, job_id, job, *, synthetic=False, score=None, rationale=None,
@@ -149,7 +155,8 @@ class Store:
                 history.setdefault(event["job_id"], []).append(Decision(**dict(event)))
             jobs = [self.decode(row, history.get(row["id"], []))
                     for row in db.execute("""SELECT * FROM jobs WHERE merged_into IS NULL AND (? OR archived_at IS NULL)
-                                            ORDER BY first_seen DESC, id""", (include_archived,))]
+                                            AND (? OR synthetic = 0) ORDER BY first_seen DESC, id""",
+                                          (include_archived, self.seed_test_jobs))]
             settings = dict(db.execute("SELECT key, value FROM settings").fetchall())
             return jobs, settings
 

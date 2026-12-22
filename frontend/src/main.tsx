@@ -15,7 +15,7 @@ import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
 import { ApplicationsPage, AskNova, FollowUps, InterviewsPage, TrackApplication, upcomingInterviews, type TrackingOverview } from "./tracking";
 import {
-  api, centralDate, filters, freshnessLabel, greeting, loadShowExcluded, salary, saveShowExcluded, selectJobs, shortlistEligible, status, visibleJobs,
+  api, filters, freshnessLabel, greeting, loadShowExcluded, salary, saveShowExcluded, selectJobs, shortlistEligible, status, visibleJobs,
   type Dashboard, type Filter, type Job, type JobInput, type Preferences, type Sort,
 } from "./jobs";
 import "./styles.css";
@@ -104,15 +104,15 @@ function Home({ data, add, open, showRecommended, discovery, runNow, busy, track
   discovery?: DiscoveryOverview; runNow: () => void; busy: boolean;
   tracking?: TrackingOverview; trackingChanged: () => Promise<void>;
 }) {
-  const hasPersonalEvaluation = data.jobs.some(job => !job.synthetic && job.evaluation);
-  const rankedJobs = visibleJobs(data.jobs, false).filter(job => job.synthetic !== hasPersonalEvaluation && shortlistEligible(job));
+  const showSampleJobs = data.jobs.some(job => job.synthetic) && !data.jobs.some(job => !job.synthetic && job.evaluation);
+  const rankedJobs = visibleJobs(data.jobs, false).filter(job => job.synthetic === showSampleJobs && shortlistEligible(job));
   const shortlist = selectJobs(rankedJobs, "recommended", "", "match");
   const reviewing = selectJobs(rankedJobs, "worth_reviewing", "", "match");
   const savedCount = visibleJobs(data.jobs, loadShowExcluded()).filter(job => job.state === "saved").length;
   return <>
     <header className="hero">
       <h1>{greeting()}, {data.settings.first_name}</h1>
-      <p className="hero-meta"><span>{hasPersonalEvaluation ? "Personal matches" : "Offline demo · Sample jobs"}</span><span>Remote only</span><span>$110k minimum</span></p>
+      <p className="hero-meta"><span>{showSampleJobs ? "Offline demo · Sample jobs" : "Personal matches"}</span><span>Remote only</span><span>$110k minimum</span></p>
       <div className="hero-actions">
         <button className="primary" onClick={add}><Plus /> Add job</button>
         <button className="primary" disabled={busy || !discovery} onClick={runNow}>{busy ? "Working…" : "Run now"}</button>
@@ -159,7 +159,7 @@ function Listings({ jobs, saved, filter, setFilter, add, open }: {
   const hidden = matches.length - results.length;
   return <>
     <header className="hero page-hero"><h1>{saved ? "Saved" : "Opportunities"}</h1>
-      <p className="hero-meta">{saved ? "Jobs you’ve saved for review" : "Offline demo · Sample and manually added jobs"}</p>
+      <p className="hero-meta">{saved ? "Jobs you’ve saved for review" : "Discovered and manually added jobs"}</p>
       <button className="primary" onClick={add}><Plus /> Add job</button>
     </header>
     <div className="filter-bar card">
@@ -208,7 +208,6 @@ function Settings({ data, change, busy, discovery, discoveryChanged, refresh }: 
     </section>
     <section className="card settings"><h2>Status</h2>
       <dl className="facts">
-        <div><dt>Demo loaded</dt><dd>{centralDate(data.settings.seeded_at)}</dd></div>
         <div><dt>Discovery</dt><dd>{discoveryLabel(discovery)}</dd></div>
         <div><dt>Automatic discovery</dt><dd>{scheduleLabel(discovery)}</dd></div>
         <div><dt>Last run</dt><dd>{runSummary(discovery?.last_run)}</dd></div>

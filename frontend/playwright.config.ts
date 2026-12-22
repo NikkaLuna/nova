@@ -15,7 +15,7 @@ export default defineConfig({
     viewport: { width: 1586, height: 992 },
   },
   webServer: {
-    command: "powershell.exe -NoProfile -ExecutionPolicy Bypass -File Start-Nova.ps1 -NoBrowser -Port 8876",
+    command: ".venv\\Scripts\\python.exe -m uvicorn tests.browser_app:app --host 127.0.0.1 --port 8876 --no-access-log",
     cwd: root,
     url: "http://127.0.0.1:8876/api/health",
     // Word is turned off so the suite is deterministic; it then covers the manual page confirmation path.

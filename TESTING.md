@@ -121,3 +121,7 @@ Phase 6 (tests/test_release.py, Dec 18, 2026):
 - A single confirmed opening appears once across manual intake, employer feeds, aggregators and web results. Tracking variants and repeated discovery must resolve to the same job. Group verified identity before matching can use API credits.
 - Exercise several external listing IDs pointing to the same opening. Require a specific shared posting or application URL, an employer requisition, or agreement on employer, normalized title, location and the substantive posting body. Keep different requisitions, locations, or canonical employer applications separate. A generic careers page and a similar title do not prove identity.
 - Upgrade a copy of a database with confirmed duplicates. Verify the backup, saved status, decision notes, original source URLs, document revisions and application timelines. Check that replay cannot recreate a consolidated listing. `tests/test_job_identity.py` covers the identity rules, repeated discovery, matching order and conservative merge.
+
+## Production job data
+
+- A fresh database has no jobs on launch or restart. Upgrading legacy data backs up the database and verifies the backup before removing confirmed samples. Genuine job decisions, applications and settings survive. `tests/test_sample_jobs.py` checks these cases. Python and Edge suites load synthetic job fixtures into isolated databases.

@@ -133,7 +133,9 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
 
     @asynccontextmanager
     async def lifespan(_app):
-        store.initialize()
+        removed = store.initialize()
+        if removed:
+            logging.getLogger("uvicorn.error").info("Removed %d confirmed sample jobs during database upgrade.", removed)
         discovery.cleanup()
         matching.refresh()
         cleanup_task = asyncio.create_task(cleanup_periodically())

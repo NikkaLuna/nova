@@ -154,7 +154,8 @@ def test_restore_over_unreadable_or_missing_database(tmp_path):
 def test_restored_older_schema_upgrades_after_a_new_premigration_backup(tmp_path):
     path = tmp_path / "nova.sqlite3"
     legacy = phase_one_store(path)
-    legacy.decide("sample-1", "save", "Phase one decision")
+    with legacy.connect(write=True) as db:
+        db.execute("UPDATE jobs SET state = 'saved' WHERE id = 'sample-1'")
     # A copy left by the earlier upgrade routine must survive untouched.
     legacy_copy = path.with_name("nova.sqlite3.v1.bak")
     legacy_copy.write_bytes(b"earlier migration copy")

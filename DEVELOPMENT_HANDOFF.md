@@ -8,6 +8,12 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-22 · Remove legacy sample jobs
+
+- Schema 9 removes confirmed synthetic jobs after the existing verified pre-upgrade backup. New databases start empty. Pytest and Edge use isolated sample fixtures.
+- The live upgrade removed 20 samples. The verified backup matched all 31 visible genuine jobs, including two saved jobs and their decision history, plus the document records, application history, inventory, positioning and discovery settings. The weekly schedule and last discovery run were unchanged.
+- The production frontend build, 22 focused backend tests and the isolated Edge dashboard smoke test passed.
+
 ## 2026-12-19 · Configurable discovery and cleanup
 
 - The Windows runner reads a per-installation Central-time schedule. Saturday at 8:30 AM is the default. Settings shows the next planned slot and lets the owner change the frequency, days and times. Schema 7 adds discovery provenance and archive state, preserves the verified upgrade backup, and keeps analytics and deduplication records. Cleanup is local, runs at startup and every 15 minutes, and defaults to 72 hours. Protected and uncertain legacy records stay visible.

@@ -1,5 +1,20 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 8
+CURRENT_VERSION = 9
+
+
+def remove_sample_jobs(db):
+    # Keep any unexpected records with user artifacts, or supporting a genuine consolidated job.
+    ids = [row[0] for row in db.execute("""SELECT j.id FROM jobs j WHERE j.synthetic = 1
+        AND j.merged_into IS NULL
+        AND NOT EXISTS (SELECT 1 FROM jobs alias WHERE alias.merged_into = j.id)
+        AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.job_id = j.id)
+        AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)""")]
+    params = [(job_id,) for job_id in ids]
+    for table in ("decisions", "evaluations", "deferred_evaluations"):
+        db.executemany(f"DELETE FROM {table} WHERE job_id = ?", params)
+    db.executemany("UPDATE discovery_sources SET job_id = NULL WHERE job_id = ?", params)
+    db.executemany("DELETE FROM jobs WHERE id = ? AND synthetic = 1", params)
+    return len(ids)
 
 
 def install_job_consolidation(db):

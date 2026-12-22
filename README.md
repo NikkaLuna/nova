@@ -1,6 +1,6 @@
 # Nova · Phase 6
 
-Nova is a local Windows dashboard for reviewing career opportunities. The offline demo starts with synthetic jobs, including eligible roles, excluded roles and postings that need more evidence. It runs in your browser and stores decisions on your computer.
+Nova is a local Windows dashboard for reviewing career opportunities. It runs in your browser and stores decisions on your computer. New installations start with an empty job dashboard. Sample postings are available in isolated automated tests.
 
 If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before starting this build. Nova upgrades the same SQLite database and makes a verified, timestamped backup of it first. Your jobs, decisions, inventory and evaluations carry over. Run Setup once after updating, because Phase 3 adds the python-docx package. Phase 4 upgrades the database to version 4 the same way, after its own verified backup. Phase 5 upgrades it to version 6, also after a verified backup. Phase 6 adds no database changes. RELEASE_NOTES.md lists the checks to do on your own computer, the optional paid services and the known limitations.
 
@@ -23,17 +23,9 @@ If an earlier Nova is running, stop that PowerShell session (Ctrl+C) before star
 
 The execution-policy option applies only to the PowerShell process running the script. Setup needs an internet connection for dependencies. Day-to-day use stays offline.
 
-## Try evidence-based matching
+## Review and match jobs
 
-1. Open **Professional Experience**, choose **Sample inventory**, and click **Load sample inventory**. The example entries are ready to use for sample matches.
-2. Open **Home** and select **Inspect job** on **Applied AI Engineer**. If the job is already saved, you can open it from **Saved** instead. Scroll to **Evidence-based evaluation** and click **Evaluate match**. Read the score, coverage, posting excerpts and supporting facts.
-3. Click **Evaluate match** again. Nova reuses the saved result while the inputs match. **Settings** shows the remaining simulated budget. Actual charges are $0.
-
-### Phase 1 workflow
-
-1. On **Home**, open **Inspect job** on the first recommendation. Read the screening evidence and the workload concern. Match percentages are fixed sample scores.
-2. In **Opportunities**, choose **Excluded** and search for **Post Oak Systems**. Open the hybrid role and select **Restore for review**. Its original exclusion evidence remains visible, and the job appears under **Needs review**.
-3. Save one job and dismiss another. Stop and restart Nova. Check **Saved** and the **Dismissed** filter in Opportunities. Open either job to see its decision history.
+Import your experience in **Professional Experience → Personal inventory**. Open a posting from **Opportunities** or **Saved** to review screening details, evidence, and decision history. Nova reuses an evaluation while its inputs match.
 
 **Add job** accepts a posting URL, pasted description, or both. A URL-only entry stays incomplete until you use **Edit posting** to analyze the URL or paste the text and fill in known terms. Leave uncertain fields blank or set them to **Unknown**. Original links open in a new tab.
 
@@ -86,7 +78,7 @@ The **Ask Nova** preview shows where chat fits. Chat and application tracking be
 
 ### Personal inventory format
 
-For the offline demo, use the sample inventory. Test backup and restore before entering private data. Under **Personal inventory → Import inventory**, choose the Nova master inventory Markdown file or a local JSON inventory with `schema_version: "2.1"` and a `facts` array. Markdown import reads the numbered records, preserves their original text, IDs, project sections, source references, review states and scopes, and keeps held or excluded entries out of matching. Supporting sections such as the source index and usage rules stay in the original document.
+Test backup and restore before entering private data. Under **Personal inventory → Import inventory**, choose the Nova master inventory Markdown file or a local JSON inventory with `schema_version: "2.1"` and a `facts` array. Markdown import reads the numbered records, preserves their original text, IDs, project sections, source references, review states and scopes, and keeps held or excluded entries out of matching. Supporting sections such as the source index and usage rules stay in the original document.
 
 JSON facts need an `id`, `text` and `source_evidence`. Optional fields include `skills`, `kind`, `project_id`, `measurement_scope`, `start_date`, `end_date`, `ongoing`, and `approval_state`. Dates use `YYYY-MM-DD`. Identical reimports preserve local review decisions.
 
