@@ -1,5 +1,32 @@
 # Bump with each schema change. backend/backup.py lists the required tables for every supported version.
-CURRENT_VERSION = 11
+CURRENT_VERSION = 12
+
+
+def recover_discovery_origins(db):
+    """Recover legacy intake only when a whole, independently counted run reconciles."""
+    runs = db.execute("""SELECT r.id, r.started_at, r.finished_at, r.added FROM discovery_runs r
+        WHERE r.added > 0 AND r.status IN ('complete', 'partial') AND r.finished_at IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM discovery_runs other
+              WHERE other.id != r.id AND other.finished_at IS NOT NULL
+                AND substr(other.started_at, 1, 19) <= substr(r.finished_at, 1, 19)
+                AND substr(other.finished_at, 1, 19) >= substr(r.started_at, 1, 19))""").fetchall()
+    for run_id, started_at, finished_at, added in runs:
+        # Legacy insert timestamps and run clocks are in UTC. Insert timestamps have second precision.
+        # Include aliases because consolidation preserves the original physical rows.
+        rows = db.execute("""SELECT j.id, EXISTS (
+                SELECT 1 FROM discovery_sources s WHERE s.run_id = ? AND s.availability = 'verified'
+                AND s.job_id = COALESCE(j.merged_into, j.id)
+                AND json_extract(j.snapshot, '$.url') IN
+                    (s.url, s.employer_url, json_extract(s.snapshot, '$.url'))) AS linked
+            FROM jobs j WHERE j.synthetic = 0
+              AND substr(j.first_seen, 1, 19) BETWEEN substr(?, 1, 19) AND substr(?, 1, 19)""",
+                          (run_id, started_at, finished_at)).fetchall()
+        if len(rows) == added and all(linked for _, linked in rows):
+            db.executemany("""UPDATE jobs SET discovered = 1 WHERE id = ? AND discovered = 0
+                AND NOT EXISTS (SELECT 1 FROM decisions WHERE job_id = jobs.id AND action = 'updated'
+                                AND note = 'Added manually from expired discovery.')""",
+                           [(job_id,) for job_id, _ in rows])
+    db.execute("PRAGMA user_version = 12")
 
 
 def install_interview_workspaces(db):

@@ -4,8 +4,9 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from backend.backup import list_backups, verify_backup
-from backend.discovery import Discovery, Finding
+from backend.discovery import Discovery, DiscoverySettings, Feed, Finding
 from backend.discovery_schedule import DiscoverySchedule
+from backend.freshness import Evidence
 from backend.main import create_app
 from backend.migrations import (install_phase_five, install_phase_four, install_phase_four_b, install_phase_three,
                                 install_phase_two)
@@ -20,12 +21,13 @@ def posting(number):
                     url=f"https://example.invalid/jobs/{number}", description="Build Python APIs.")
 
 
-def add_discovered(discovery, number, now, run_id=1):
+def add_discovered(discovery, number, now, run_id=1, evidence=None):
     job = posting(number)
     with discovery.store.connect(write=True) as db:
         db.execute("""INSERT OR IGNORE INTO discovery_runs(id, trigger, started_at, status)
                     VALUES (?, 'manual', ?, 'complete')""", (run_id, now.isoformat()))
-    return discovery.record(run_id, Finding(str(job.url), "TheirStack", "verified", job, provider_job_id=number), now=now)
+    return discovery.record(run_id, Finding(str(job.url), "TheirStack", "verified", job,
+                                            evidence=evidence or Evidence(), provider_job_id=number), now=now)
 
 
 def test_schedule_settings_support_central_custom_days_and_skip_interrupted_slot(tmp_path):
@@ -140,3 +142,94 @@ def test_rediscovery_does_not_extend_expiration_and_startup_sweeps(tmp_path):
     with TestClient(create_app(store.path)) as client:
         assert all(job["id"] != original.id for job in client.get("/api/dashboard").json()["jobs"])
     assert discovery.archived_link(str(original.url))
+
+
+def test_publication_expiration_uses_the_same_proof_as_dashboard(tmp_path):
+    store = Store(tmp_path / "nova.sqlite3")
+    store.initialize()
+    discovery = Discovery(store)
+    now = datetime.now(UTC).replace(microsecond=0)
+    entry = now - timedelta(hours=12)
+    stale = now - timedelta(hours=49)
+    boundary = now - timedelta(hours=48)
+
+    older, _ = add_discovered(discovery, 21, entry, evidence=Evidence(latest=stale))
+    exactly_48, _ = add_discovered(discovery, 22, entry, evidence=Evidence(boundary, boundary))
+    unknown, _ = add_discovered(discovery, 23, entry)
+    conflicting, _ = add_discovered(discovery, 24, entry, evidence=Evidence(latest=stale))
+    add_discovered(discovery, 24, now, run_id=2, evidence=Evidence(earliest=entry))
+    saved, _ = add_discovered(discovery, 25, entry, evidence=Evidence(latest=stale))
+    store.decide(saved.id, "save", "")
+    prep, _ = add_discovered(discovery, 26, entry, evidence=Evidence(latest=stale))
+    with store.connect(write=True) as db:
+        db.execute("INSERT INTO interview_workspaces (job_id, notes) VALUES (?, 'Practice notes')", (prep.id,))
+    manual = store.add(posting(27))
+    add_discovered(discovery, 27, entry, evidence=Evidence(latest=stale))
+    stale_on_rediscovery, _ = add_discovered(discovery, 28, entry, evidence=Evidence(latest=stale))
+    add_discovered(discovery, 28, now, run_id=2)  # A newer observation has no evidence of a new original date.
+
+    labels = discovery.freshness(now)
+    assert labels[older.id]["status"] == labels[stale_on_rediscovery.id]["status"] == "stale"
+    assert labels[unknown.id]["status"] == labels[conflicting.id]["status"] == "unverified"
+    assert labels[exactly_48.id]["status"] == "qualified"
+    discovery.configure(discovery.settings().model_copy(update={"expire_unsaved_days": 0}))
+    assert discovery.cleanup(now=now) == 2  # The posting-age limit is independent of the configurable timer.
+    assert discovery.cleanup(now=now) == 0
+    assert {job.id for job in store.dashboard()[0] if not job.synthetic} == {
+        exactly_48.id, unknown.id, conflicting.id, saved.id, prep.id, manual.id,
+    }
+    assert add_discovered(discovery, 21, now, run_id=2) == (None, False)
+    assert discovery.archived_link(str(older.url))
+    discovery.configure(discovery.settings().model_copy(update={"expire_unsaved_days": 3}))
+    assert discovery.cleanup(now=entry + timedelta(hours=72)) == 3
+    with store.connect() as db:
+        assert not db.execute("SELECT * FROM provider_credits").fetchall()
+        assert not db.execute("SELECT * FROM usage").fetchall()
+
+
+def test_discovery_sweeps_outdated_duplicates_before_evaluation(tmp_path, monkeypatch):
+    store = Store(tmp_path / "nova.sqlite3")
+    store.initialize()
+    discovery = Discovery(store)
+    discovery.configure(DiscoverySettings(feeds=[Feed(board="fixture")]))
+    now = datetime.now(UTC).replace(microsecond=0)
+    old, _ = add_discovered(discovery, 31, now - timedelta(hours=6),
+                            evidence=Evidence(latest=now - timedelta(hours=51)))
+    incoming = posting(31)
+    monkeypatch.setattr(discovery, "feed_findings", lambda *_: [Finding(str(incoming.url), "Greenhouse employer feed",
+                                                                       "verified", incoming)])
+    evaluated = []
+    monkeypatch.setattr(discovery.matching, "evaluate_saved", evaluated.extend)
+    result = discovery.run(now=now)
+    assert result["status"] == "complete" and result["checked"] == 1 and result["added"] == 0
+    assert discovery.archived_link(str(old.url)) and not evaluated
+    assert all(job.id != old.id for job in store.dashboard()[0])
+
+
+def test_upgrade_recovers_audited_legacy_intake_and_keeps_ambiguous_manual_jobs(tmp_path):
+    store = Store(tmp_path / "nova.sqlite3")
+    store.initialize()
+    old = datetime.now(UTC).replace(microsecond=0) - timedelta(days=4)
+    with store.connect(write=True) as db:
+        db.execute("PRAGMA user_version = 11")
+        for run_id in (1, 2, 3):
+            start = old + timedelta(minutes=run_id)
+            db.execute("""INSERT INTO discovery_runs (id, trigger, status, started_at, finished_at, added, checked)
+                          VALUES (?, 'manual', 'complete', ?, ?, 1, 1)""",
+                       (run_id, start.isoformat(), (start + timedelta(seconds=30)).isoformat()))
+            job = posting(run_id)
+            store.insert(db, f"candidate-{run_id}", job, first_seen=(start + timedelta(seconds=5)).isoformat())
+            url = str(job.url if run_id != 3 else posting(999).url)
+            db.execute("""INSERT INTO discovery_sources (run_id, url, provider, job_id, availability, notes)
+                          VALUES (?, ?, 'TheirStack', ?, 'verified', '[]')""",
+                       (run_id, url, f"candidate-{run_id}"))
+            if run_id == 2:
+                store.insert(db, "manual", posting(100), first_seen=(start + timedelta(seconds=7)).isoformat())
+    with TestClient(create_app(store.path)) as client:
+        active = {job["id"] for job in client.get("/api/dashboard").json()["jobs"] if not job["synthetic"]}
+    assert active == {"candidate-2", "candidate-3", "manual"}
+    with store.connect() as db:
+        assert db.execute("SELECT id FROM jobs WHERE discovered = 1").fetchone()[0] == "candidate-1"
+        assert db.execute("SELECT archived_at FROM jobs WHERE id = 'candidate-1'").fetchone()[0]
+    (backup,) = list_backups(store.path)
+    assert verify_backup(store.path, backup.name).schema_version == 11

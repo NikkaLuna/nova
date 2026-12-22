@@ -8,6 +8,13 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-22 · Earlier unsaved discovery expiration
+
+- Cleanup uses the same original-date proof as the dashboard. It archives eligible jobs once that proof places the posting beyond 48 hours or the configured first-seen timer elapses. Startup, the 15-minute sweep and post-discovery use the same local cleanup.
+- Schema 12 recovers legacy discovery provenance only for nonoverlapping runs where every record matches a verified source URL in the creation window and the total equals the recorded additions. The normal verified upgrade backup runs before this reconciliation.
+- Verified the live upgrade after an explicit pre-cleanup backup. It archived 23 eligible stale jobs, reducing the active count from 39 to 16. All six remaining stale jobs had generated documents. Saved jobs, documents, applications, inventory, positioning, settings and credit records were unchanged. All 23 archived records retained their source audit. No discovery was started.
+- Fifty-three focused backend tests and the production build passed.
+
 ## 2026-12-22 · Saved-job interview preparation
 
 - Schema 11 adds a backed-up workspace per job. Saved opportunities open the workspace without starting generation. Local preparation uses verified inventory, positioning, the stored posting and cached compatibility assessment. Notes, practice marks and mock attempts persist. Existing tracked-application preparation remains available.

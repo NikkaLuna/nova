@@ -18,6 +18,7 @@ Provider policy, checked Dec 18, 2026 against each provider's documentation:
 - Ashby `publishedAt` "when the job was last published". Upper bound only.
 - Lever: the documented postings fields carry no date. No evidence.
 """
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, timezone
 
@@ -42,6 +43,25 @@ class Evidence:
         earliest = max(filter(None, (self.earliest, other.earliest)), default=None)
         latest = min(filter(None, (self.latest, other.latest)), default=None)
         return Evidence(earliest, latest, [*self.notes, *other.notes])
+
+    def disagrees(self) -> bool:
+        return self.earliest is not None and self.latest is not None and self.earliest > self.latest
+
+    def state(self, now: datetime) -> str:
+        return "unverified" if self.disagrees() else status(self.earliest, self.latest, now)
+
+
+def stored_evidence(db) -> dict[str, Evidence]:
+    """Combine recorded original-publication bounds for each active job."""
+    grouped: dict[str, Evidence] = {}
+    for row in db.execute("""SELECT s.job_id, s.published_earliest, s.published_latest, s.date_evidence
+                             FROM discovery_sources s JOIN jobs j ON j.id = s.job_id
+                             WHERE j.archived_at IS NULL ORDER BY s.run_id"""):
+        job_id = row["job_id"]
+        evidence = Evidence(instant(row["published_earliest"]), instant(row["published_latest"]),
+                            json.loads(row["date_evidence"]))
+        grouped[job_id] = grouped[job_id].merge(evidence) if job_id in grouped else evidence
+    return grouped
 
 
 def instant(value) -> datetime | None:

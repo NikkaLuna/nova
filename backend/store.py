@@ -8,11 +8,12 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
+from . import freshness
 from .backup import create_backup
 from .fixtures import sample_jobs
 from .job_identity import Identity, conflicts, hard_conflicts, identify, same_job
 from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_discovery_summary,
-                         install_interview_workspaces, install_job_consolidation, remove_sample_jobs,
+                         install_interview_workspaces, install_job_consolidation, recover_discovery_origins, remove_sample_jobs,
                          install_phase_five, install_phase_four, install_phase_four_b, install_phase_three,
                          install_phase_two)
 from .screening import JobInput, Screening, screen
@@ -105,6 +106,8 @@ class Store:
                 install_discovery_summary(db)
             if version < 11:
                 install_interview_workspaces(db)
+            if version < 12:
+                recover_discovery_origins(db)
             return removed
 
     def initialize_phase_one(self, db):
@@ -165,19 +168,29 @@ class Store:
             return jobs, settings
 
     def archive_unsaved_discoveries(self, days: int, now=None) -> int:
-        if not days:
-            return 0
         now = (now or datetime.now(UTC)).astimezone(UTC)
+        intake_cutoff = now - timedelta(days=days) if days else None
         with self.connect(write=True) as db:
-            return db.execute("""UPDATE jobs AS j SET archived_at = ?
+            eligible = db.execute("""SELECT j.id, j.first_seen FROM jobs j
                 WHERE j.discovered = 1 AND j.synthetic = 0 AND j.merged_into IS NULL AND j.archived_at IS NULL AND j.state != 'saved'
-                  AND j.first_seen <= ?
                   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.job_id = j.id
                                   AND (d.action IN ('save', 'updated') OR trim(d.note) != ''))
                   AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.job_id = j.id)
                   AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)
-                  AND NOT EXISTS (SELECT 1 FROM interview_workspaces i WHERE i.job_id = j.id)""",
-                (now.isoformat(timespec="seconds"), (now - timedelta(days=days)).isoformat(timespec="seconds"))).rowcount
+                  AND NOT EXISTS (SELECT 1 FROM interview_workspaces i WHERE i.job_id = j.id)""").fetchall()
+            if not eligible:
+                return 0
+            publication = freshness.stored_evidence(db)
+            archived_at = now.isoformat(timespec="seconds")
+            archive = []
+            for job_id, first_seen in eligible:
+                entered_at = freshness.instant(first_seen)
+                timed_out = intake_cutoff is not None and entered_at is not None and entered_at <= intake_cutoff
+                evidence = publication.get(job_id)
+                outdated = evidence is not None and evidence.state(now) == "stale"
+                if timed_out or outdated:
+                    archive.append((archived_at, job_id))
+            return db.executemany("UPDATE jobs SET archived_at = ? WHERE id = ?", archive).rowcount
 
     def add(self, job: JobInput) -> Job:
         with self.connect(write=True) as db:

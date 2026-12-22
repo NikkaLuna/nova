@@ -135,10 +135,11 @@ function ScheduleSettings({ overview, busy, save }: { overview: DiscoveryOvervie
         <input type="time" name="first_time" required defaultValue={automatic.times[0] ?? "08:30"} /></label>}
       {frequency === "twice_daily" && <label>Second time (Central)<input type="time" name="second_time" required
         defaultValue={automatic.times[1] ?? "16:30"} /></label>}
-      <label>Automatically remove unsaved jobs after<select name="expire_unsaved_days" defaultValue={expire_unsaved_days}>
-        {[1, 3, 7, 14, 30, 0].map(days => <option key={days} value={days}>{days === 0 ? "Never" : `${days} ${days === 1 ? "day" : "days"}`}</option>)}
+      <label>Maximum time an unsaved discovery stays in Nova<select name="expire_unsaved_days" defaultValue={expire_unsaved_days}>
+        {[1, 3, 7, 14, 30, 0].map(days => <option key={days} value={days}>{days === 0 ? "No time-in-Nova limit" : `${days} ${days === 1 ? "day" : "days"}`}</option>)}
       </select></label>
-      <p className="muted">Applies to jobs added by discovery. Manual jobs, saved jobs, notes, documents, and application history are protected.
+      <p className="muted">Nova removes eligible discoveries sooner if their original posting is known to be older than 48 hours.
+        Manual jobs, saved jobs, notes, documents, and application or interview history are protected.
         Automatic discovery requires the optional Windows task.</p>
       <button className="primary" disabled={busy}>Save schedule and cleanup</button>
     </fieldset>

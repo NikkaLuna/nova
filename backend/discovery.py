@@ -207,23 +207,14 @@ class Discovery:
     def freshness(self, now=None) -> dict[str, dict]:
         """Per discovered job: qualified (published within 48 h), unverified or stale. Manual jobs are absent."""
         now = now or datetime.now(UTC)
-        grouped: dict[str, freshness.Evidence] = {}
         with self.store.connect() as db:
-            for row in db.execute("""SELECT s.job_id, s.published_earliest, s.published_latest, s.date_evidence
-                    FROM discovery_sources s JOIN jobs j ON j.id = s.job_id
-                    WHERE j.archived_at IS NULL ORDER BY s.run_id"""):
-                evidence = freshness.Evidence(parsed(row["published_earliest"]), parsed(row["published_latest"]),
-                                              json.loads(row["date_evidence"]))
-                grouped[row["job_id"]] = grouped[row["job_id"]].merge(evidence) if row["job_id"] in grouped else evidence
+            grouped = freshness.stored_evidence(db)
         result = {}
         for job_id, evidence in grouped.items():
             notes = list(dict.fromkeys(evidence.notes))[-4:]
-            if evidence.earliest and evidence.latest and evidence.earliest > evidence.latest:
-                state = "unverified"
+            if evidence.disagrees():
                 notes.append("Sources disagree about when this job was published.")
-            else:
-                state = freshness.status(evidence.earliest, evidence.latest, now)
-            result[job_id] = {"status": state, "published_earliest": iso(evidence.earliest),
+            result[job_id] = {"status": evidence.state(now), "published_earliest": iso(evidence.earliest),
                               "published_latest": iso(evidence.latest), "evidence": notes}
         return result
 
@@ -540,6 +531,7 @@ class Discovery:
         return job, added
 
     def run(self, *, scheduled=False, now=None):
+        cleanup_at = now
         now = now or datetime.now(UTC)
         with run_lock(self.store) as acquired:
             if not acquired:
@@ -631,6 +623,11 @@ class Discovery:
                     added += new
                     if job and job.screening.status != Result.EXCLUDE:
                         jobs[job.id] = (finding.evidence.earliest or datetime.min.replace(tzinfo=UTC), job)
+                self.cleanup(now=cleanup_at)
+                if jobs:
+                    with self.store.connect() as db:
+                        active = {row[0] for row in db.execute("SELECT id FROM jobs WHERE archived_at IS NULL")}
+                    jobs = {job_id: item for job_id, item in jobs.items() if job_id in active}
                 # Freshest first, so a tight evaluation budget goes to the newest postings.
                 ordered = [job for _, job in sorted(jobs.values(), key=lambda pair: (pair[0], pair[1].id), reverse=True)]
                 self.matching.evaluate_saved(ordered)

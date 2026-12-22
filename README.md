@@ -70,7 +70,7 @@ Click **Run now** on Home to start. **Today's shortlist** shows only discovered 
 
 **Schedule and unsaved job cleanup.** In **Settings → Discovery**, choose Disabled, Once weekly, Once daily, or Twice daily, and set the Central-time days and times. The default is Saturday at 8:30 AM Central. Settings displays the next planned run. **Run now** works independently. Weekly discovery can miss jobs because the existing 48-hour posting window still applies.
 
-New unsaved discoveries leave the active list after 3 days by default. Cleanup runs at startup and every 15 minutes while Nova is open. Choose 1, 3, 7, 14, 30 days, or Never. Manual jobs, saved jobs, notes, documents, and application or interview records are protected. Nova keeps archived discovery history for analytics and duplicate prevention. Pre-upgrade jobs with uncertain intake history stay in the list.
+Unsaved discoveries leave the active list when the original posting is provably older than 48 hours or the time-in-Nova limit expires, whichever happens first. The time-in-Nova limit defaults to three days. Choose 1, 3, 7, 14, 30 days, or no time-in-Nova limit. Cleanup runs at startup, every 15 minutes while Nova is open, and after discovery. Manual jobs, saved jobs, notes, documents, interview preparation and application history are protected. Archived history supports analytics and duplicate prevention. Legacy jobs with uncertain intake origin stay in the list.
 
 **Run automatic discovery with Windows (optional).** Nova doesn't need to be open. Start Nova once, then use the command below. If Nova's Windows tasks were already registered, run this once to update their wake-up interval. Adjust the actual schedule later from Settings. The verified backup still starts at 6:30 PM.
 

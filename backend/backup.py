@@ -47,6 +47,7 @@ TABLES[8] = TABLES[7]
 TABLES[9] = TABLES[8]
 TABLES[10] = TABLES[9]
 TABLES[11] = (*TABLES[10], "interview_workspaces")
+TABLES[12] = TABLES[11]
 
 
 class BackupError(RuntimeError):

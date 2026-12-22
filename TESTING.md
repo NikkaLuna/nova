@@ -124,6 +124,8 @@ Phase 6 (tests/test_release.py, Dec 18, 2026):
 
 ## Production job data
 
+- Check both cleanup thresholds at startup, on the 15-minute sweep, and after discovery. Archive eligible unsaved automatic discoveries when the original posting is proven older than 48 hours or its initial-discovery age reaches the configured limit (72 hours for the owner). At exactly 48 hours the posting is still within the window. Unknown and conflicting dates use only the intake timer. Rediscovery preserves both clocks and suppressed identities. Preserve saved and manual jobs, notes, documents, application history and interview preparation. Verify dashboard counts, zero provider calls and conservative legacy provenance recovery from a verified backup.
+
 - A fresh database has no jobs on launch or restart. Upgrading legacy data backs up the database and verifies the backup before removing confirmed samples. Genuine job decisions, applications and settings survive. `tests/test_sample_jobs.py` checks these cases. Python and Edge suites load synthetic job fixtures into isolated databases.
 
 ## Discovery reporting
