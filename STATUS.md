@@ -1,6 +1,6 @@
 # Nova status
 
-**Outlook job alerts.** The dedicated mailbox settings and separate daily 8:30 AM Central schedule are installed. Outlook is disconnected and automatic mailbox discovery stays off until the owner registers the Entra app, signs in and opts into the Windows task. The existing discovery schedule and budget are unchanged.
+**Outlook job alerts (active December 22).** The dedicated mailbox is connected through the cached Windows session. Silent authentication from a separate process and `runner outlook-test` passed. The `Nova Outlook` Windows task is registered, and the next planned check is daily at 8:30 AM Central. A controlled Outlook-only check completed. Non-job Microsoft and Gmail messages were ignored. **No genuine job alerts have arrived yet**, so real-alert extraction is still unvalidated. No TheirStack credits or OpenAI budget were used. The existing discovery schedule and budget are unchanged.
 
 Phases 1–3 are complete and approved. Phase 4 (discovery) is pending the owner's functional review. **Phase 4B.1 is provisionally approved; 4B.2 measurement continues.** **The core roadmap (Phases 1–6) is complete. Phases 5 and 6 are provisionally approved, and Nova is in stabilization and real-world evaluation.** RELEASE_NOTES.md lists owner checks, optional services, limitations and future enhancements. The owner visually approved the regenerated Cohere Health résumé. Backup and restore was pulled forward from Phase 6. DEVELOPMENT_HANDOFF.md records the Phase 3 verification.
 
