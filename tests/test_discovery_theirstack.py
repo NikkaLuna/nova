@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import freshness
+from backend import theirstack
 from backend.backup import TABLES, list_backups, verify_backup
 from backend.discovery import Discovery, DiscoverySettings
 from backend.discovery_web import WebSearch
@@ -21,6 +22,15 @@ from backend.posting_extraction import PostingExtractor
 from backend.store import Store
 from backend.theirstack import TheirStack, TheirStackError
 from tests.test_discovery import BODY, CountingAdapter, FixtureFetch, at, posting
+
+
+def test_persisted_windows_key_works_with_blank_or_stale_process_environment(monkeypatch):
+    monkeypatch.setattr(theirstack, "windows_user_key", lambda: "test-user-key")
+    assert TheirStack().available()
+    monkeypatch.setenv("THEIRSTACK_API_KEY", "test-stale-process-key")
+    assert theirstack.api_key() == "test-user-key"
+    monkeypatch.setattr(theirstack, "windows_user_key", lambda: "")
+    assert theirstack.api_key() == "test-stale-process-key"
 
 
 NOW = datetime.now(UTC)

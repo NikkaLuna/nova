@@ -51,10 +51,7 @@ Nova looks for remote US jobs posted in the last 48 hours. It checks them with t
 
 **One-time setup** (Settings → Discovery):
 1. **Your search.** Check the target roles (one per line) and click **Confirm search preferences**. Nova already uses your screening rules: remote in the US, open to Texas, $110k minimum, and permanent or contract-to-hire.
-2. **TheirStack** (main source; covers LinkedIn, Indeed and company career sites). Create a free account at theirstack.com and copy your API key. Then run this once in PowerShell and restart Nova:
-   ```powershell
-   [Environment]::SetEnvironmentVariable('THEIRSTACK_API_KEY', '<your key>', 'User')
-   ```
+2. **TheirStack** (main source; covers LinkedIn, Indeed and company career sites). Copy your API key from the TheirStack **API Keys** page. In Windows Start, search for **Edit environment variables for your account**. Under **User variables**, choose **New** (or **Edit** if the entry already exists), name it `THEIRSTACK_API_KEY`, paste the key into **Variable value**, and click **OK**. Nova reads this saved user setting for both manual and scheduled discovery, including from an already-open VS Code terminal. Enter it once per Windows user and update it only when rotating the key. Keep the key out of source files and terminal history.
    Tick **Use TheirStack** and save. The free plan gives 350 jobs (credits) a month. By default Nova checks once a day at 8:30 AM, plus whenever you click Run now, and takes at most 10 jobs per check. You can change the schedule, the monthly limit and the jobs per check. Nova never buys credits. On a paid plan, raise the two limits; nothing else changes.
 3. That's all. Nova adds employer job boards it learns about by itself, and checks them for free every couple of hours. **Advanced** lets you add a board by hand. Optional OpenAI web search costs at most $0.22 per run from the separate $1 daily OpenAI budget.
 

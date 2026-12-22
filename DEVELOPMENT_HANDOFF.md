@@ -8,6 +8,12 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-22 · Restore TheirStack credential access
+
+- The key remained in the owner's Windows user environment. The running Nova process inherited an environment without it. The shared TheirStack client now reads the current user's saved value directly and uses the process environment as a fallback. The live dashboard and the scheduled runner's client both resolved the key without an inherited copy.
+- The free provider balance check succeeded. One live manual run checked 25 candidates and added eight records. It used 10 TheirStack credits, leaving 310. The registered Saturday schedule, posting window, filters and scoring were untouched. The next scheduled run is still pending.
+- Seventeen focused backend tests passed with the owner credential isolated from tests. README.md gives one-time Windows user setup without placing the key in shell history.
+
 ## 2026-12-22 · Remove legacy sample jobs
 
 - Schema 9 removes confirmed synthetic jobs after the existing verified pre-upgrade backup. New databases start empty. Pytest and Edge use isolated sample fixtures.

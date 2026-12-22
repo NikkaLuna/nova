@@ -48,7 +48,7 @@ After that:
 - Postings provably older than 48 hours are skipped.
 - **Today's shortlist** holds only discovered jobs proven to be within 48 hours; the rest are listed as "Posting date unverified".
 - Settings shows coverage, freshness, delay and credit use.
-- No TheirStack request has been made yet, because no key is configured.
+- The live TheirStack key was verified on December 22. The Windows dashboard and scheduled runner share the persisted user credential lookup. One live check added eight records and left 310 provider credits.
 
 **Discovery (Phase 4, pending review).**
 - **Run now** on Home checks the employer job boards listed in Settings → Discovery (Greenhouse and Ashby, free) and, only if turned on, one OpenAI web search (at most 22¢ per run, off by default). New jobs are screened and scored like manual ones, freshest first. Home shows what the last run checked and found, and whether it failed, finished with problems or found nothing new.

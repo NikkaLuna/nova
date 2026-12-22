@@ -35,8 +35,22 @@ class SearchPage:
     remaining: int | None
 
 
+def windows_user_key() -> str:
+    if os.name != "nt":
+        return ""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as environment:
+            value, _ = winreg.QueryValueEx(environment, KEY_VARIABLE)
+    except OSError:
+        return ""
+    return value.strip() if isinstance(value, str) else ""
+
+
 def api_key() -> str:
-    return os.getenv(KEY_VARIABLE, "").strip()
+    # Both the dashboard and the scheduled runner can inherit an older environment.
+    return windows_user_key() or os.getenv(KEY_VARIABLE, "").strip()
 
 
 class HttpTransport:
