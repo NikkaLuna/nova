@@ -2,18 +2,20 @@
 param(
     [ValidateSet('Status', 'Register', 'Unregister')][string]$Action = 'Status',
     [switch]$Approve,
-    [switch]$OutlookOnly
+    [switch]$OutlookOnly,
+    [switch]$BackupOnly
 )
 
 # Opt-in Windows scheduling for Nova. Nothing is registered unless you run -Action Register and confirm.
 #   Nova Discovery : checks locally every five minutes. Nova uses the Central-time schedule in Settings.
 #                    A missed main run catches up once when the PC is available. TheirStack credits follow Settings.
-#   Nova Backup    : 6:30 PM daily verified backup, keeping 7 daily, 4 weekly and 12 monthly scheduled copies.
+#   Nova Backup    : 9:00 AM daily verified backup, keeping 30 daily, 4 weekly and 12 monthly scheduled copies.
+#                    A backup missed while the PC was off or signed out is made once at the next sign-in.
 # Tasks run as you, only while you are signed in, with no stored password. The dashboard does not need to be open.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $Folder = '\Nova\'
-$Names = if ($OutlookOnly) { @('Nova Outlook') } elseif ($Action -eq 'Status') {
+$Names = if ($OutlookOnly) { @('Nova Outlook') } elseif ($BackupOnly) { @('Nova Backup') } elseif ($Action -eq 'Status') {
     @('Nova Discovery', 'Nova Backup', 'Nova Outlook')
 } else { @('Nova Discovery', 'Nova Backup') }
 
@@ -57,13 +59,15 @@ $Pythonw = Join-Path $PSScriptRoot '.venv\Scripts\pythonw.exe'
 if (-not (Test-Path -LiteralPath $Pythonw)) { throw 'Run Setup-Nova.ps1 first.' }
 if (-not (Test-Path -LiteralPath $DataFile)) { throw "No Nova database at $DataFile. Start Nova once first." }
 if ((Get-TimeZone).Id -ne 'Central Standard Time') {
-    Write-Warning 'Discovery uses Central time. The backup trigger starts at 6:30 PM in this PC’s time zone.'
+    Write-Warning 'Discovery and backups use Central time. The backup trigger starts at 9:00 AM in this PC’s time zone.'
 }
 if (-not $Approve) {
     if ($OutlookOnly) {
         Write-Host 'This registers only Nova Outlook, which uses the dedicated mailbox schedule in Settings.'
+    } elseif ($BackupOnly) {
+        Write-Host 'This registers only Nova Backup: a verified local backup daily at 9:00 AM. It uses no API credits.'
     } else {
-        Write-Host 'This registers Nova Discovery (using your schedule in Settings) and Nova Backup (6:30 PM).'
+        Write-Host 'This registers Nova Discovery (using your schedule in Settings) and Nova Backup (9:00 AM).'
         Write-Host 'Paid web search runs only if you turned it on in Settings > Discovery.'
     }
     $Answer = Read-Host 'Type REGISTER to continue'
@@ -92,7 +96,9 @@ $Tasks = @{
     }
     'Nova Backup' = @{
         Arguments = "-m backend.runner$DbArgument backup"
-        Triggers = @(New-ScheduledTaskTrigger -Daily -At '6:30PM')
+        # Daily at 9:00 AM, and at sign-in so a backup missed while the PC was off is made once. The runner
+        # skips the run when a scheduled backup already exists since the latest 9:00 AM Central.
+        Triggers = @((New-ScheduledTaskTrigger -Daily -At '9:00AM'), (New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"))
     }
 }
 foreach ($Name in $Names) {

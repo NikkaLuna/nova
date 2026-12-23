@@ -73,7 +73,7 @@ Phase 4 as implemented (Dec 18) • tests/test_discovery.py runs DISCOVERY.md's 
 - the 22¢ reservation, reconciliation, `store=False`, one tool call and no personal identifiers in the request; extra search actions keep the reservation, a 4xx refusal releases it, a timeout keeps it
 - $0.08 left refusing a 9¢ request, the writing floor blocking search while a racing document reservation still fits once, free feeds and intake still working
 - morning, afternoon, catch-up, manual, passive weekly, missing mode and an overlapping run; restored-job and owner-edit refresh rules
-- `GET` endpoints never running discovery; settings validation; 7/4/12 rotation; scheduled backup sparing other backups; runner CLI and log
+- `GET` endpoints never running discovery; settings validation; 30/4/12 rotation; the 9:00 AM Central slot with one catch-up after missed days; scheduled backup sparing other backups; runner CLI and log
 The v3→v4 upgrade test checks the pre-migration backup and the new tables. The Edge suite covers Run now with no sources and saving discovery settings without network requests. Real checks: one public Greenhouse board through `python -m backend.runner discover` on a temporary database; `Register-NovaTasks.ps1` status mode and in-memory task definitions (no task registered).
 
 Streamlined workflow (Dec 18) • tests/test_streamlined_documents.py covers:

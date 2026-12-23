@@ -25,7 +25,7 @@ These can't be proven by the automated tests, which use temporary databases and 
 | TheirStack | Main job discovery (LinkedIn, Indeed, company sites) | `THEIRSTACK_API_KEY` user variable (README), then **Use TheirStack** in Settings | Free tier, 350 credits a month. The $19 plan only with your approval, raising the limits in Settings with no code change. |
 | OpenAI tailoring | Reworded résumé and cover-letter lines | `OPENAI_API_KEY` in the window that starts Nova, then the Settings option | Within the $1/day and $30/month guard |
 | OpenAI web search | Extra discovery leads | Settings → Discovery → optional web search | Up to 22¢ per run, within the same guard |
-| Windows Task Scheduler | Discovery and 6:30 PM backups without opening Nova | `Register-NovaTasks.ps1 -Action Register` | None |
+| Windows Task Scheduler | Discovery and 9:00 AM Central backups without opening Nova | `Register-NovaTasks.ps1 -Action Register` | None |
 
 ## Known limitations
 - **Freshness.** TheirStack dates have no time or timezone, so many genuinely fresh postings from the previous day show as "Posting date unverified". Employer boards can only prove a posting is old.

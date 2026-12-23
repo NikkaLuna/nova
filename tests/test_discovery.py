@@ -367,15 +367,16 @@ def backup_info(name, created):
     return BackupInfo(name=name, created_at=created, reason="scheduled", schema_version=4, bytes=1, record_counts={})
 
 
-def test_rotation_keeps_7_daily_4_weekly_12_monthly():
+def test_rotation_keeps_30_daily_4_weekly_12_monthly():
     start = datetime(2025, 11, 1, 23, 30, tzinfo=UTC)
     backups = [backup_info(f"b{index:03}", (start + timedelta(days=index)).isoformat()) for index in range(400)]
     keep = retained(backups)
-    assert {f"b{index:03}" for index in range(393, 400)} <= keep  # The last 7 days.
+    assert {f"b{index:03}" for index in range(370, 400)} <= keep  # The last 30 days.
+    assert "b369" not in keep or datetime.fromisoformat(backups[369].created_at).astimezone(CENTRAL).day == 1
     kept = [datetime.fromisoformat(item.created_at).astimezone(CENTRAL) for item in backups if item.name in keep]
     assert len({day.isocalendar()[:2] for day in kept}) >= 4
     assert len({(day.year, day.month) for day in kept}) == 12
-    assert len(keep) <= 7 + 4 + 12
+    assert len(keep) <= 30 + 4 + 12
 
 
 def test_scheduled_backup_runner_and_rotation_spare_other_backups(tmp_path, monkeypatch):
@@ -395,3 +396,35 @@ def test_scheduled_backup_runner_and_rotation_spare_other_backups(tmp_path, monk
     assert runner(["--db", str(path), "discover"]) == 0
     log = path.with_name("nova-runner.log").read_text(encoding="utf-8")
     assert "backup: created" in log and "discover: disabled" in log
+
+
+def test_scheduled_backup_is_due_at_9_central_and_catches_up_a_missed_day_once(tmp_path, monkeypatch):
+    from backend import backup
+    path = tmp_path / "nova.sqlite3"
+    Store(path).initialize()
+    listed = []
+
+    def fake_create(db_path, reason="manual"):
+        listed.append(backup_info(f"b{len(listed)}", clock[0].isoformat()))
+        (tmp_path / listed[-1].name).mkdir()
+        return listed[-1]
+    monkeypatch.setattr(backup, "create_backup", fake_create)
+    monkeypatch.setattr(backup, "list_backups", lambda db_path: [item for item in listed if (tmp_path / item.name).exists()])
+    monkeypatch.setattr(backup, "folder_for", lambda db_path, name: tmp_path / name)
+    clock = [datetime(2026, 12, 23, 14, 30, tzinfo=UTC)]          # 8:30 AM Central, yesterday's slot missed.
+    assert backup.latest_slot(clock[0]) == datetime(2026, 12, 22, 9, 0, tzinfo=CENTRAL)
+    assert scheduled_backup(path, now=clock[0])["status"] == "created"      # Caught up once at sign-in.
+    clock[0] = datetime(2026, 12, 23, 14, 50, tzinfo=UTC)
+    assert scheduled_backup(path, now=clock[0])["status"] == "up_to_date"
+    clock[0] = datetime(2026, 12, 23, 15, 0, tzinfo=UTC)          # 9:00 AM Central.
+    assert scheduled_backup(path, now=clock[0])["status"] == "created"
+    clock[0] = datetime(2026, 12, 23, 23, 0, tzinfo=UTC)
+    assert scheduled_backup(path, now=clock[0])["status"] == "up_to_date"
+    # Off for three days: one backup when the PC is next available, not a backlog.
+    clock[0] = datetime(2026, 12, 27, 18, 0, tzinfo=UTC)
+    assert scheduled_backup(path, now=clock[0])["status"] == "created"
+    assert scheduled_backup(path, now=clock[0])["status"] == "up_to_date" and len(listed) == 3
+    # The 8:30 catch-up and the 9:00 backup fell on the same day: rotation kept the newer one.
+    assert [item.name for item in backup.list_backups(path)] == ["b1", "b2"]
+    # Summer time: still 9:00 AM local.
+    assert backup.latest_slot(datetime(2027, 7, 1, 14, 30, tzinfo=UTC)).hour == 9

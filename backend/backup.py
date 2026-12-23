@@ -15,7 +15,7 @@ import shutil
 import sqlite3
 import sys
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -315,12 +315,21 @@ def copy_backup(db_path: Path, name: str, destination: Path) -> Path:
 
 
 SCHEDULED = "scheduled"
-RETAIN = {"daily": 7, "weekly": 4, "monthly": 12}
+RETAIN = {"daily": 30, "weekly": 4, "monthly": 12}
 CENTRAL = ZoneInfo("America/Chicago")
+BACKUP_HOUR = 9     # The daily scheduled backup is due at 9:00 AM Central.
+
+
+def latest_slot(now: datetime) -> datetime:
+    """The most recent 9:00 AM Central at or before now."""
+    local = now.astimezone(CENTRAL)
+    slot = local.replace(hour=BACKUP_HOUR, minute=0, second=0, microsecond=0)
+    return slot if local >= slot else (local - timedelta(days=1)).replace(hour=BACKUP_HOUR, minute=0, second=0,
+                                                                          microsecond=0)
 
 
 def retained(backups: list[BackupInfo]) -> set[str]:
-    """Names to keep: the newest scheduled backup of each of the last 7 days, 4 ISO weeks and 12 months."""
+    """Names to keep: the newest scheduled backup of each of the last 30 days, 4 ISO weeks and 12 months."""
     keep = set()
     newest_first = sorted(backups, key=lambda item: item.created_at, reverse=True)
     for period, count in RETAIN.items():
@@ -338,12 +347,14 @@ def retained(backups: list[BackupInfo]) -> set[str]:
 
 
 def scheduled_backup(db_path: Path, now: datetime | None = None) -> dict:
-    """The 18:30 Central backup. Rotation runs only after the new backup verifies, and only ever removes
+    """The 9:00 AM Central backup. It is due when no verified scheduled backup exists since the latest 9:00 AM,
+    so a backup missed while the PC was off or signed out is made once when the task next runs (at sign-in or
+    when Windows starts the missed run). Rotation runs only after the new backup verifies, and only ever removes
     earlier scheduled backups. Manual, pre-migration and pre-restore backups are never deleted."""
     db_path = Path(db_path)
-    today = (now or datetime.now(UTC)).astimezone(CENTRAL).date()
+    slot = latest_slot(now or datetime.now(UTC))
     current = [item for item in list_backups(db_path) if item.reason == SCHEDULED and item.problem is None]
-    if any(datetime.fromisoformat(item.created_at).astimezone(CENTRAL).date() == today for item in current):
+    if any(datetime.fromisoformat(item.created_at) >= slot for item in current):
         return {"status": "up_to_date", "created": None, "removed": []}
     created = create_backup(db_path, SCHEDULED)
     scheduled = [item for item in list_backups(db_path) if item.reason == SCHEDULED and item.problem is None]

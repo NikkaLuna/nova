@@ -72,7 +72,7 @@ Click **Run now** on Home to start. It checks Outlook job alerts first (when con
 
 Unsaved discoveries leave the active list when the original posting is provably older than 48 hours or the time-in-Nova limit expires, whichever happens first. The time-in-Nova limit defaults to three days. Choose 1, 3, 7, 14, 30 days, or no time-in-Nova limit. Cleanup runs at startup, every 15 minutes while Nova is open, and after discovery. Manual jobs, saved jobs, notes, documents, interview preparation and application history are protected. Archived history supports analytics and duplicate prevention. Legacy jobs with uncertain intake origin stay in the list.
 
-**Run automatic discovery with Windows (optional).** Nova doesn't need to be open. Start Nova once, then use the command below. If Nova's Windows tasks were already registered, run this once to update their wake-up interval. Adjust the actual schedule later from Settings. The verified backup still starts at 6:30 PM.
+**Run automatic discovery with Windows (optional).** Nova doesn't need to be open. Start Nova once, then use the command below. If Nova's Windows tasks were already registered, run this once to update their wake-up interval. Adjust the actual schedule later from Settings. The verified backup runs at 9:00 AM Central.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Register-NovaTasks.ps1 -Action Register
@@ -173,7 +173,7 @@ Nova checks the backup, copies it, then checks the copy again at the destination
 3. Type `RESTORE` when asked. Nova checks the backup, saves a backup of your current data first (marked "Before a restore"), then restores. If anything fails, your current data stays as it was.
 4. Start Nova again. If the backup came from an older version, Nova upgrades it on start after taking another backup.
 
-If Nova runs on a different port, add `-Port <number>` so the script can confirm Nova is stopped. The optional 6:30 PM scheduled backup (see Find new jobs automatically) keeps the last 7 daily, 4 weekly and 12 monthly scheduled copies and removes older *scheduled* ones only after a new backup verifies. Nova never deletes manual, before-upgrade or before-restore backups. An older `phase1-demo.sqlite3.v1.bak` file from the Phase 2 upgrade may also exist. Nova leaves it alone.
+If Nova runs on a different port, add `-Port <number>` so the script can confirm Nova is stopped. The scheduled backup runs daily at 9:00 AM Central, with or without the dashboard open, while you are signed in to Windows. A backup missed while the PC was off is made once at your next sign-in. To turn on only the backup task, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Register-NovaTasks.ps1 -Action Register -BackupOnly`, and check it with `-Action Status`. It keeps the last 30 daily, 4 weekly and 12 monthly scheduled copies and removes older *scheduled* ones only after a new backup verifies. Nova never deletes manual, before-upgrade or before-restore backups. An older `phase1-demo.sqlite3.v1.bak` file from the Phase 2 upgrade may also exist. Nova leaves it alone.
 
 ## Diagnose or run tests
 
