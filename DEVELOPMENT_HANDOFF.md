@@ -8,6 +8,24 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-23 (midday, part 9) · Claude Code · First OneDrive copy verified live
+
+- **Before.** The owner saved with copying on at 11:42 AM; the storage check passed with 5,367 MB free. No copy had run yet: the app folder was empty, and one backup was pending. Nova was then closed, so the 12:00 hourly run had not happened.
+- **Controlled run.** `Start-ScheduledTask \Nova\Nova Backup` at 11:44 AM returned 0. The log reads `backup: up_to_date removed 0 | onedrive: complete copied 1`, which shows the automatic path works with the dashboard closed.
+- **Independent checks**, run fresh and not relying on Nova's own run:
+  - **From OneDrive's servers.** The item `/Apps/Nova/Nova Backups/nova-backup-20261223T150001251623Z-scheduled-f81297fe.zip` is 1,242,282 bytes, created 17:44:52Z. A fresh download returned the same size and a SHA-256 matching Nova's record.
+  - **Archive contents.** It holds 21 members: the manifest plus 20 files. Each matches the manifest checksum, the manifest is identical to the local one, and there are no extra files.
+  - **Restore test.** The copy was fetched and verified at schema 13, then restored into a scratch folder.
+    - Counts match the manifest: 152 facts, 26 profile items, 16 settings, 83 jobs, 11 documents, 18 revisions, 1 interview workspace, 5 decisions, 1 application and 1 event.
+    - `integrity_check` is ok, with 0 foreign-key errors.
+    - All 19 documents match.
+    - There are no credential files.
+    - The scratch folder was deleted.
+- **Live data.** Live integrity is ok. The live data shows 83 jobs, 152 facts and 11 documents, as in the backup. It has 20 document files against 19 in the backup; the extra file is an export written at 9:26 AM, after the backup and before this check.
+- **Status recorded.** synced, no error, last success at 17:44:58Z, folder `/Apps/Nova/Nova Backups`, 1 copy, 0 pending.
+- **Storage.** 5,369 MB total and 2.4 MB used. One copy is about 1.24 MB (zipped from about 4.8 MB). The maximum of 46 copies is about 57 MB at today's size, roughly 1% of the free 5 GB.
+- **Next.** The next local backup and copy run tomorrow at 9:00 AM. The hourly repeats do nothing unless a copy is pending.
+
 ## 2026-12-23 (afternoon, part 8) · Claude Code · OneDrive "denied access" on Save fixed
 
 - **Symptom.** OneDrive showed Connected, but saving with copying turned on failed with "OneDrive denied access".
