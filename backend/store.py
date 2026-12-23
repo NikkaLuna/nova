@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -8,7 +9,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from . import freshness
+from . import freshness, geography
 from .backup import create_backup
 from .fixtures import sample_jobs
 from .job_identity import Identity, conflicts, hard_conflicts, identify, same_job
@@ -17,7 +18,15 @@ from .migrations import (CURRENT_VERSION, install_discovery_lifecycle, install_d
                          recover_discovery_origins, remove_sample_jobs,
                          install_phase_five, install_phase_four, install_phase_four_b, install_phase_three,
                          install_phase_two)
-from .screening import JobInput, Screening, screen
+from .screening import JobInput, Screening, geography_rules, screen, status_of
+
+
+# Records that cleanup never archives: saved, noted, documented, applied-to or prepared-for jobs.
+PROTECTED = """(j.state = 'saved'
+      OR EXISTS (SELECT 1 FROM decisions d WHERE d.job_id = j.id AND (d.action IN ('save', 'updated') OR trim(d.note) != ''))
+      OR EXISTS (SELECT 1 FROM documents d WHERE d.job_id = j.id)
+      OR EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)
+      OR EXISTS (SELECT 1 FROM interview_workspaces i WHERE i.job_id = j.id))"""
 
 
 def timestamp() -> str:
@@ -136,13 +145,17 @@ class Store:
 
     def insert(self, db, job_id, job, *, synthetic=False, score=None, rationale=None,
                warning=None, state="new", discovered=False, first_seen=None):
+        rules = screen(job, geography.load(db))
         db.execute("""INSERT INTO jobs
             (id, snapshot, screening, synthetic, first_seen, state, score, rationale, warning)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                   (job_id, job.model_dump_json(), screen(job).model_dump_json(),
+                   (job_id, job.model_dump_json(), rules.model_dump_json(),
                     synthetic, first_seen or timestamp(), state, score, rationale, warning))
         if discovered:
-            db.execute("UPDATE jobs SET discovered = 1 WHERE id = ?", (job_id,))
+            # A discovery outside the owner's work location never reaches the active list. The archived record
+            # keeps its identity, so the same posting is recognized and skipped if it is found again.
+            archived = timestamp() if rules.geography == "excluded" and state == "new" else None
+            db.execute("UPDATE jobs SET discovered = 1, archived_at = ? WHERE id = ?", (archived, job_id))
 
     def decode(self, row, history) -> Job:
         fields = dict(row)
@@ -174,13 +187,9 @@ class Store:
         now = (now or datetime.now(UTC)).astimezone(UTC)
         intake_cutoff = now - timedelta(days=days) if days else None
         with self.connect(write=True) as db:
-            eligible = db.execute("""SELECT j.id, j.first_seen FROM jobs j
-                WHERE j.discovered = 1 AND j.synthetic = 0 AND j.merged_into IS NULL AND j.archived_at IS NULL AND j.state != 'saved'
-                  AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.job_id = j.id
-                                  AND (d.action IN ('save', 'updated') OR trim(d.note) != ''))
-                  AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.job_id = j.id)
-                  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)
-                  AND NOT EXISTS (SELECT 1 FROM interview_workspaces i WHERE i.job_id = j.id)""").fetchall()
+            eligible = db.execute(f"""SELECT j.id, j.first_seen FROM jobs j
+                WHERE j.discovered = 1 AND j.synthetic = 0 AND j.merged_into IS NULL AND j.archived_at IS NULL
+                  AND NOT {PROTECTED}""").fetchall()
             if not eligible:
                 return 0
             publication = freshness.stored_evidence(db)
@@ -195,6 +204,54 @@ class Store:
                     archive.append((archived_at, job_id))
             return db.executemany("UPDATE jobs SET archived_at = ? WHERE id = ?", archive).rowcount
 
+    def review_geography(self, now=None) -> dict | None:
+        """Reassess every stored job once per rules version and work-location setting, and any job stored
+        without an assessment (for example by an older Nova process still running). Local only.
+
+        Only the geographic findings change. Unprotected discoveries outside the work location are archived,
+        so they leave the active list but keep their identity for deduplication. Protected records are kept
+        and flagged by their exclusion finding. Returns the counts, or None when nothing was due.
+        """
+        now = (now or datetime.now(UTC)).astimezone(UTC)
+        with self.connect(write=True) as db:
+            place = geography.load(db)
+            done = db.execute("SELECT value FROM settings WHERE key = 'geography_reviewed'").fetchone()
+            everything = not done or done[0] != place.key
+            rows = db.execute("SELECT * FROM jobs WHERE merged_into IS NULL AND synthetic = 0" + (
+                "" if everything else " AND json_extract(screening, '$.geography') IS NULL")).fetchall()
+            if not everything and not rows:
+                return None
+            ours = geography_rules(place)
+            protected = {row[0] for row in db.execute(f"SELECT j.id FROM jobs j WHERE {PROTECTED}")}
+            counts = {"reviewed": 0, "eligible": 0, "verify": 0, "excluded": 0, "archived": 0,
+                      "kept_protected": 0, "changed": 0}
+            archived_at = now.isoformat(timespec="seconds")
+            for row in rows:
+                job = JobInput.model_validate_json(row["snapshot"])
+                old = Screening.model_validate_json(row["screening"])
+                fresh = screen(job, place)
+                findings = [item for item in old.findings if item.rule not in ours]
+                findings += [item for item in fresh.findings if item.rule in ours]
+                updated = Screening(status=status_of(findings), findings=findings, geography=fresh.geography)
+                counts["reviewed"] += 1
+                counts[fresh.geography] += 1
+                if updated != old:
+                    counts["changed"] += 1
+                    restored = bool(row["restored"]) and updated.status == old.status
+                    db.execute("UPDATE jobs SET screening = ?, restored = ? WHERE id = ?",
+                               (updated.model_dump_json(), restored, row["id"]))
+                if fresh.geography == "excluded":
+                    if row["id"] in protected or not row["discovered"]:
+                        counts["kept_protected"] += row["archived_at"] is None
+                    elif row["archived_at"] is None:
+                        db.execute("UPDATE jobs SET archived_at = ? WHERE id = ?", (archived_at, row["id"]))
+                        counts["archived"] += 1
+            report = {"reviewed_at": archived_at, "rules": place.key, **counts}
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('geography_reviewed', ?)", (place.key,))
+            if everything:  # Settings shows the last full review. A top-up of late jobs only adds to it.
+                db.execute("INSERT OR REPLACE INTO settings VALUES ('geography_review', ?)", (json.dumps(report),))
+            return report
+
     def add(self, job: JobInput) -> Job:
         with self.connect(write=True) as db:
             if existing := self.duplicate_in(db, draft=job):
@@ -202,7 +259,7 @@ class Store:
                     raise ValueError("This posting is already in Opportunities.")
                 db.execute("""UPDATE jobs SET snapshot = ?, screening = ?, archived_at = NULL,
                               discovered = 0, state = 'new', restored = 0 WHERE id = ?""",
-                           (job.model_dump_json(), screen(job).model_dump_json(), existing))
+                           (job.model_dump_json(), screen(job, geography.load(db)).model_dump_json(), existing))
                 self.record(db, existing, "updated", "Added manually from expired discovery.")
                 return self.get(db, existing)
             job_id = str(uuid4())
@@ -218,7 +275,7 @@ class Store:
                 raise ValueError("This posting is already in Opportunities.")
             if current.model_dump(include=set(JobInput.model_fields)) == job.model_dump():
                 return current
-            updated_screening = screen(job)
+            updated_screening = screen(job, geography.load(db))
             restored = current.restored and current.screening == updated_screening
             db.execute("UPDATE jobs SET snapshot = ?, screening = ?, restored = ? WHERE id = ?",
                        (job.model_dump_json(), updated_screening.model_dump_json(), restored, job_id))

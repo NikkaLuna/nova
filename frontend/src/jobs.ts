@@ -45,6 +45,8 @@ export interface Job extends JobInput {
   screening: {
     status: "pass" | "review" | "exclude";
     findings: { level: "review" | "exclude"; rule: string; excerpt: string }[];
+    /** Hard work-location eligibility. "verify" jobs are held, hidden by default and never scored. */
+    geography?: "eligible" | "verify" | "excluded" | null;
   };
   score: number | null;
   evaluation?: Summary;
@@ -78,13 +80,13 @@ export interface Dashboard {
   applications?: Record<string, NonNullable<Job["application"]>>;
 }
 
-export type Filter = "all" | "fresh" | "freshness_unverified" | "recommended" | "worth_reviewing" | "stretch" | "eligible" | "review" | "incomplete" | "excluded" | "dismissed" | "sample" | "manual";
+export type Filter = "all" | "fresh" | "freshness_unverified" | "recommended" | "worth_reviewing" | "stretch" | "eligible" | "review" | "incomplete" | "location" | "excluded" | "dismissed" | "sample" | "manual";
 export type Sort = "match" | "recent" | "salary" | "title";
 
 export const filters: Record<Filter, string> = {
   all: "All records", fresh: "Published in the last 48 hours", freshness_unverified: "Posting date unverified",
   recommended: "Recommended", worth_reviewing: "Worth reviewing", stretch: "Stretch", eligible: "Eligible",
-  review: "Needs review", incomplete: "Incomplete", excluded: "Excluded",
+  review: "Needs review", incomplete: "Incomplete", location: "Work location unverified", excluded: "Excluded",
   dismissed: "Dismissed", sample: "Sample jobs", manual: "Manual entries",
 };
 
@@ -112,6 +114,7 @@ export function status(job: Job) {
   if (job.state === "dismissed") return "Dismissed";
   if (job.restored) return "Restored for review";
   if (job.screening.status === "exclude") return "Excluded";
+  if (locationUnverified(job)) return "Location unverified";
   if (incomplete(job)) return "Incomplete";
   if (job.evaluation?.placement === "worth_reviewing") return "Worth reviewing";
   if (job.evaluation?.band === "Stretch") return "Stretch";
@@ -124,9 +127,21 @@ export function isExcluded(job: Job) {
   return job.screening.status === "exclude" && !job.restored;
 }
 
-/** Excluded jobs are listed only on request: with the toggle, or by choosing the Excluded or Dismissed filter. */
+/** Work location not yet shown to allow the owner's country and state. Never a priority match. */
+export function locationUnverified(job: Job) {
+  return job.screening.geography === "verify" && job.screening.status !== "exclude" && !job.restored;
+}
+
+/** Held for location verification. Saved jobs stay visible on Saved, flagged by their status. */
+export function heldForLocation(job: Job) {
+  return locationUnverified(job) && job.state === "new";
+}
+
+/** Excluded jobs are listed only on request: with the toggle, or by choosing the Excluded or Dismissed filter.
+ * Jobs held to confirm their work location form a separate category shown only through its own filter. */
 export function visibleJobs(jobs: Job[], showExcluded: boolean, filter: Filter = "all") {
-  return showExcluded || filter === "excluded" || filter === "dismissed" ? jobs : jobs.filter(job => !isExcluded(job));
+  const listed = filter === "location" || filter === "dismissed" ? jobs : jobs.filter(job => !heldForLocation(job));
+  return showExcluded || filter === "excluded" || filter === "dismissed" ? listed : listed.filter(job => !isExcluded(job));
 }
 
 const SHOW_EXCLUDED = "nova.showExcluded";
@@ -153,6 +168,7 @@ export function selectJobs(jobs: Job[], filter: Filter, query: string, sort: Sor
       case "eligible": return job.screening.status === "pass" && job.state !== "dismissed";
       case "review": return job.state !== "dismissed" && (job.restored || job.screening.status === "review");
       case "incomplete": return incomplete(job) && job.state !== "dismissed";
+      case "location": return locationUnverified(job) && job.state !== "dismissed";
       case "excluded": return isExcluded(job) && job.state !== "dismissed";
       case "dismissed": return job.state === "dismissed";
       case "sample": return job.synthetic;

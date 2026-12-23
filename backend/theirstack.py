@@ -131,7 +131,8 @@ def search_body(preferences: RolePreferences, *, limit: int, discovered_after: s
     titles = [spelling for role in roles for spelling in dict.fromkeys((role, re.sub(r"(?i)\bbackend\b", "Back End", role)))]
     body = {
         "job_title_or": titles,
-        "job_country_code_or": ["US"],
+        # Upstream country filter from the owner's work location. Nova still validates every result locally.
+        "job_country_code_or": [preferences.place.code if hasattr(preferences, "place") else "US"],
         "workplace_types_or": ["remote"],
         "posted_at_max_age_days": 2,
         "discovered_at_gte": discovered_after,

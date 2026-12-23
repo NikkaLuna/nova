@@ -10,7 +10,8 @@ from .evidence import (Criterion, Evidence, Evaluation, EvaluationSummary, norma
 from .inventory import Fact, matching_facts
 from .positioning import load_positioning
 from .roles import load as load_preferences
-from .screening import YEARS, JobInput, Result, screen
+from . import geography
+from .screening import YEARS, JobInput, Result, screen, scoring_allowed
 from .store import Job, Store, timestamp
 
 
@@ -142,10 +143,12 @@ class Matching:
 
     def preview(self, draft: JobInput) -> tuple[Job, Evaluation | None]:
         recorded_at = timestamp()
+        with self.store.connect() as db:
+            place = geography.load(db)
         job = Job(**draft.model_dump(), id="preview", synthetic=False, first_seen=recorded_at,
-                  state="new", restored=False, screening=screen(draft), score=None, rationale=None,
+                  state="new", restored=False, screening=screen(draft, place), score=None, rationale=None,
                   warning=None, history=[])
-        if job.screening.status == Result.EXCLUDE or not job.description or not job.title or not job.company:
+        if not scoring_allowed(job.screening) or not job.description or not job.title or not job.company:
             return job, None
         with self.store.connect() as db:
             facts = matching_facts(db, False)
@@ -163,6 +166,9 @@ class Matching:
                 job = self.store.get(db, job_id)
                 if job.screening.status == Result.EXCLUDE:
                     raise EvaluationUnavailable("This job has a confirmed exclusion. See the screening evidence.")
+                if not scoring_allowed(job.screening):
+                    raise EvaluationUnavailable("Confirm that this job can be worked from your location before "
+                                                "evaluating it. Use Edit posting to add the work location.")
                 if not job.description or not job.title or not job.company or any(
                     item.rule == "Core duties need evidence" for item in job.screening.findings
                 ):
@@ -221,7 +227,7 @@ class Matching:
             as_of = datetime.now(UTC).astimezone(CENTRAL).date()
             for (job_id,) in db.execute("SELECT DISTINCT job_id FROM evaluations").fetchall():
                 job = self.store.get(db, job_id)
-                if job.synthetic or not facts or job.screening.status == Result.EXCLUDE or self._cached(db, job, facts):
+                if job.synthetic or not facts or not scoring_allowed(job.screening) or self._cached(db, job, facts):
                     continue
                 try:
                     evidence = verify(self.adapter.evaluate(evaluation_text(job), facts, as_of), job, facts, as_of)
@@ -246,7 +252,7 @@ class Matching:
         return found
 
     def _cached(self, db, job: Job, facts: list[Fact]) -> Evaluation | None:
-        if not facts or job.screening.status == Result.EXCLUDE:
+        if not facts or not scoring_allowed(job.screening):
             return None
         row = db.execute("SELECT evidence, recorded_at FROM evaluations WHERE job_id = ? AND fingerprint = ?",
                          (job.id, self.fingerprint(job, facts))).fetchone()

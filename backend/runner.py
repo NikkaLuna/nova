@@ -2,17 +2,19 @@
 
     python -m backend.runner discover [--scheduled]
     python -m backend.runner backup
+    python -m backend.runner geography
 
 Each run appends one status line (no job text, profile or credentials) to nova-runner.log beside the database.
 """
 import argparse
+import json
 import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .backup import BackupError, scheduled_backup
-from .discovery import Discovery
+from .discovery import Discovery, run_lock
 from .outlook import OutlookDiscovery
 from .outlook_graph import OutlookError
 from .store import Store, default_db
@@ -43,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
                          help="Manual repair: reread messages received since this UTC time even if processed before")
     commands.add_parser("outlook-test", help="Verify silent Outlook authentication without processing job alerts")
     commands.add_parser("backup", help="Create the daily verified backup and rotate scheduled backups")
+    commands.add_parser("geography", help="Reassess stored jobs for work-location eligibility now (local, no credits)")
     args = parser.parse_args(argv)
     db_path = args.db or default_db()
     if not db_path.is_file():
@@ -58,6 +61,15 @@ def main(argv: list[str] | None = None) -> int:
         else:
             store = Store(db_path)
             store.initialize()
+            if args.command == "geography":
+                with run_lock(store) as acquired:
+                    if not acquired:
+                        print("A discovery run is in progress. Try again when it finishes.", file=sys.stderr)
+                        return 1
+                    report = store.review_geography()
+                print(json.dumps(report, indent=2) if report else "Already reviewed under the current rules and setting.")
+                log(db_path, f"geography: {'reviewed' if report else 'up to date'}")
+                return 0
             if args.command == "outlook-test":
                 OutlookDiscovery(store).test_connection()
                 print("Outlook inbox access verified with the cached Windows user session.")

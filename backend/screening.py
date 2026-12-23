@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, HttpUrl, Field, model_validator
 
+from . import geography
+
 
 FLOOR = 11_000_000
 MAX_REQUIRED_YEARS = 6
@@ -68,6 +70,20 @@ class Finding(BaseModel):
 class Screening(BaseModel):
     status: Result
     findings: list[Finding]
+    # None only on screenings stored before geographic eligibility existed. Those are reassessed at startup.
+    geography: Literal["eligible", "verify", "excluded"] | None = None
+
+
+GEOGRAPHY_RULES = {geography.OUTSIDE, geography.CONFIRM}
+
+
+def geography_rules(place: "geography.Place") -> set[str]:
+    return GEOGRAPHY_RULES | ({f"{place.region} residents excluded"} if place.region else set())
+
+
+def scoring_allowed(screening: Screening) -> bool:
+    """Geographic eligibility is a hard gate. Ineligible or unverified jobs are never scored or evaluated."""
+    return screening.status != Result.EXCLUDE and screening.geography not in {"verify", "excluded"}
 
 
 YEARS = re.compile(
@@ -133,7 +149,21 @@ def text_findings(description: str) -> list[Finding]:
     return findings
 
 
-def screen(job: JobInput) -> Screening:
+def geography_findings(job: JobInput, place: "geography.Place") -> tuple[str, list[Finding]]:
+    found = geography.assess(job.title, job.posting_location, job.description, job.texas, place)
+    if not found.rule:
+        return found.status, []
+    level = Result.EXCLUDE if found.status == "excluded" else Result.REVIEW
+    return found.status, [Finding(level=level, rule=found.rule, excerpt=found.excerpt)]
+
+
+def status_of(findings: list[Finding]) -> Result:
+    levels = {finding.level for finding in findings}
+    return Result.EXCLUDE if Result.EXCLUDE in levels else Result.REVIEW if levels else Result.PASS
+
+
+def screen(job: JobInput, place: "geography.Place | None" = None) -> Screening:
+    place = place or geography.Place()
     evidence = "\n".join(filter(None, (job.description, job.details.clearance)))
     findings = list({(item.rule, item.excerpt): item for item in text_findings(evidence)}.values())
 
@@ -167,9 +197,9 @@ def screen(job: JobInput) -> Screening:
         add(Result.REVIEW, "Confirm annual salary", "Annual lower bound: unknown")
     if not job.description or not job.title or not job.company:
         add(Result.REVIEW, "Incomplete posting", "Add the title, company and original description for review.")
-    levels = {finding.level for finding in findings}
-    status = Result.EXCLUDE if Result.EXCLUDE in levels else Result.REVIEW if levels else Result.PASS
-    return Screening(status=status, findings=findings)
+    eligibility, located = geography_findings(job, place)
+    findings.extend(located)
+    return Screening(status=status_of(findings), findings=findings, geography=eligibility)
 
 
 def fixture_placement(*, description: str, alignment: str, verified_years: int,

@@ -106,7 +106,8 @@ def latest(store, *, current_only=True):
     return {
         "status": record["status"], "started_at": record["started_at"], "finished_at": record["finished_at"],
         "new_jobs": sum(run.get("added") or 0 for run in ran),
-        **{key: total(ran, key) for key in ("review", "excluded", "outdated", "duplicates", "outdated_duplicates", "strong")},
+        **{key: total(ran, key) for key in ("review", "excluded", "outdated", "duplicates", "outdated_duplicates", "strong",
+                                                 "location_unverified")},
         "outlook": mail.get("outlook"),
         "theirstack": stack.get("theirstack"),
         "sources": {name: {**part, "label": SOURCES[name], "run": runs.get(name)} for name, part in record["parts"].items()},

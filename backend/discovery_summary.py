@@ -30,6 +30,7 @@ class RunSummary:
     theirstack_balance: int | None = None
     theirstack_usage_unknown: bool = False
     strong: int = 0
+    location_unverified: int = 0
 
     def source(self, name):
         return self.sources.setdefault(name, Counts())
@@ -53,6 +54,8 @@ class RunSummary:
             self.reasons.update(set(finding.notes) or {"Posting expired"})
         elif (added and screening.status == Result.REVIEW) or finding.availability == "review":
             counts.review += 1
+            # Held until its work location is confirmed: hidden by default and never scored.
+            self.location_unverified += bool(added and screening.geography == "verify")
 
 
 def strong_matches(evaluations):
@@ -146,7 +149,7 @@ def run_details(db, run):
     return {
         **totals, "sources": [{"name": name, **counts} for name, counts in sorted(sources.items())],
         "reasons": details["reasons"], "errors": details["errors"], "outlook": details.get("outlook"),
-        "strong": details.get("strong"),
+        "strong": details.get("strong"), "location_unverified": details.get("location_unverified"),
         "theirstack": {"status": status, "credits_used": used, "credits_remaining": remaining,
                        "returned": credits[1] if credits[0] else None,
                        "last_balance_at": balance["recorded_at"] if balance is not None else None},

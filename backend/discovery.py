@@ -15,9 +15,9 @@ from statistics import median
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from . import freshness
+from . import freshness, geography
 from .budget import CENTRAL, periods
 from .discovery_schedule import DiscoverySchedule
 from .discovery_summary import OUTDATED_NOTE, RunSummary, run_details, strong_matches
@@ -78,6 +78,18 @@ class DiscoverySettings(RolePreferences):
     paid_search: bool = False
     keep_for_writing_cents: int = Field(default=20, ge=0, le=100)
     keep_for_afternoon_cents: int = Field(default=MAX_CENTS, ge=0, le=100)
+    # Hard eligibility: jobs must be workable from this country and open to residents of this state.
+    work_country: str = "United States"
+    work_region: str = "Texas"
+
+    @model_validator(mode="after")
+    def known_place(self):
+        geography.Place(country=self.work_country, region=self.work_region)
+        return self
+
+    @property
+    def place(self) -> geography.Place:
+        return geography.Place(country=self.work_country, region=self.work_region)
 
 
 @dataclass
@@ -144,6 +156,8 @@ class Discovery:
         return settings
 
     def cleanup(self, *, now=None):
+        # Geographic review runs once per rules version or work-location change, before the age cleanup.
+        self.store.review_geography(now=now)
         return self.store.archive_unsaved_discoveries(self.settings().expire_unsaved_days, now=now)
 
     def confirm_preferences(self, changes: dict) -> DiscoverySettings:
@@ -512,7 +526,7 @@ class Discovery:
                 changed = current.model_dump(include=content) != draft.model_dump(include=content)
                 if (changed and managed and current.verified_at
                         and not any(event.action == "updated" for event in current.history)):
-                    rules = screen(draft)
+                    rules = screen(draft, geography.load(db))
                     if current.restored and rules != current.screening:
                         # The owner restored this job against earlier screening evidence. Never replace that
                         # reviewed copy silently. Keep the new snapshot with the source for comparison.

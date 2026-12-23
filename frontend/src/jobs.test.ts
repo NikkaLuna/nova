@@ -36,6 +36,20 @@ describe("opportunity presentation", () => {
     expect(visibleJobs(all, true)).toEqual(all);
     expect(visibleJobs([excluded], false, "excluded")).toEqual([excluded]);
   });
+  it("holds jobs with an unverified work location in their own hidden category, never as matches", () => {
+    const held: Job = { ...sample, id: "held", screening: { status: "review", findings: [], geography: "verify" } };
+    const saved: Job = { ...held, id: "saved", state: "saved" };
+    const foreign: Job = { ...sample, id: "abroad", screening: { status: "exclude", findings: [], geography: "excluded" } };
+    const all = [sample, held, saved, foreign];
+    expect(visibleJobs(all, false).map(job => job.id)).toEqual(["first", "saved"]);
+    expect(visibleJobs(all, true).map(job => job.id)).toEqual(["first", "saved", "abroad"]);
+    expect(selectJobs(all, "location", "", "match").map(job => job.id)).toEqual(["held", "saved"]);
+    expect(visibleJobs(selectJobs(all, "location", "", "match"), false, "location").map(job => job.id)).toEqual(["held", "saved"]);
+    expect(recommended(held)).toBe(false);
+    expect(selectJobs(all, "recommended", "", "match").map(job => job.id)).toEqual(["first"]);
+    expect(status(held)).toBe("Location unverified");
+    expect(status(foreign)).toBe("Excluded");
+  });
   it("keeps unknown and exact pay values distinct", () => {
     expect(salary(sample)).toBe("$125k–$145k");
     expect(salary({ ...sample, salary_min: null, salary_max: null })).toBe("Pay unknown");

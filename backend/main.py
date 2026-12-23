@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import geography
 from .analytics import Analytics, Baselines, Filters
 from .assistant import Assistant, Question
 from .backup import BackupError, BackupInfo, create_backup, list_backups, verify_backup
@@ -174,7 +175,11 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     # Reading discovery state never starts a run or any paid work. Only Run now and the scheduled runner do.
     @app.get("/api/discovery")
     def discovery_overview():
-        return {**discovery.overview(), "search_max_cents": SEARCH_MAX_CENTS, "combined_run": combined_run(store)}
+        with store.connect() as db:
+            review = db.execute("SELECT value FROM settings WHERE key = 'geography_review'").fetchone()
+        return {**discovery.overview(), "search_max_cents": SEARCH_MAX_CENTS, "combined_run": combined_run(store),
+                "work_locations": {"countries": list(geography.COUNTRIES), "states": list(geography.STATES)},
+                "geography_review": json.loads(review[0]) if review else None}
 
     @app.put("/api/discovery/settings")
     def discovery_settings(settings: DiscoverySettings) -> DiscoverySettings:

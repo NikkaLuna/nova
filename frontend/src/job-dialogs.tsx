@@ -216,7 +216,9 @@ function AnalysisPreview({ analysis, dirty }: { analysis: Analysis; dirty: boole
       <p><strong>{evaluation?.score != null ? `${evaluation.score}/100 · ${priority}` : `Unscored · ${priority}`}</strong>
         {evaluation && ` · ${evaluation.coverage}% evidence coverage${evaluation.provisional ? " · Provisional" : ""}`}</p>
       <p>{evaluation?.reason || (job.screening.status === "exclude"
-        ? "This posting conflicts with your eligibility rules." : "A score needs a complete posting and available inventory evidence.")}</p>
+        ? "This posting conflicts with your eligibility rules." : job.screening.geography === "verify"
+        ? "Nova scores this job only after the posting shows it can be worked from your location. Use Edit posting to add it."
+        : "A score needs a complete posting and available inventory evidence.")}</p>
       <dl className="facts">
         <div><dt>Matching skills</dt><dd>{skillList("direct") || "None evidenced"}</dd></div>
         <div><dt>Missing skills</dt><dd>{skillList("gap") || "No confirmed skill gaps"}</dd></div>

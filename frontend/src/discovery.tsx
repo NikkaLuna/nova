@@ -33,6 +33,8 @@ export interface DiscoverySettings extends Record<RoleList, string[]> {
   paid_search: boolean;
   keep_for_writing_cents: number;
   keep_for_afternoon_cents: number;
+  work_country?: string;
+  work_region?: string;
 }
 
 export interface DiscoveryRun {
@@ -61,6 +63,7 @@ interface RunDetails extends Dispositions {
   errors: string[];
   outlook?: OutlookMetrics | null;
   strong?: number | null;
+  location_unverified?: number | null;
   theirstack: {
     status: "successful" | "cooldown" | "disabled" | "budget_limit" | "error" | "not_searched" | "unavailable";
     credits_used: number | null;
@@ -83,6 +86,7 @@ export interface CombinedRun extends Partial<Dispositions> {
   finished_at?: string;
   new_jobs?: number;
   strong?: number | null;
+  location_unverified?: number | null;
   outlook?: OutlookMetrics | null;
   theirstack?: RunDetails["theirstack"] | null;
   sources?: Record<string, { state: "ran" | "skipped" | "failed"; label: string; reason?: string; status?: string;
@@ -106,6 +110,9 @@ export interface DiscoveryOverview {
   last_run: DiscoveryRun | null;
   outlook_run?: DiscoveryRun | null;
   combined_run?: CombinedRun | null;
+  work_locations?: { countries: string[]; states: string[] };
+  geography_review?: { reviewed_at: string; reviewed: number; eligible: number; verify: number; excluded: number;
+    archived: number; kept_protected: number } | null;
   review: ReviewLink[];
   search_max_cents: number;
   theirstack_key?: boolean;
@@ -287,6 +294,7 @@ export function combinedLines(run: CombinedRun): string[] {
     count(run.outdated, "Outdated listings skipped"));
   if (run.outdated_duplicates) lines.push(count(run.outdated_duplicates, "Outdated and duplicate (counted once)"));
   lines.push(count(run.excluded, "Excluded jobs"), count(run.review, "Jobs needing review"), count(run.strong, "Strong matches"));
+  if (run.location_unverified) lines.push(count(run.location_unverified, "Held to confirm work location"));
   return lines;
 }
 
@@ -430,6 +438,10 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
         feeds: feeds.filter(feed => feed.board.trim()).map(feed => ({ ...feed, board: feed.board.trim() })),
         paid_search: form.get("paid_search") === "on",
         keep_for_writing_cents: Number(form.get("keep_for_writing_cents")),
+        ...(overview.work_locations ? {
+          work_country: String(form.get("work_country")),
+          work_region: form.get("work_country") === "United States" ? String(form.get("work_region") ?? "") : "",
+        } : {}),
       });
       return "Discovery settings saved.";
     });
@@ -460,6 +472,23 @@ export function DiscoverySettingsPanel({ overview, changed }: { overview?: Disco
       {settings.preferences_confirmed_at && <span className="muted"> Confirmed {centralDate(settings.preferences_confirmed_at)}</span>}</p>
 
     <form onSubmit={save}>
+      {overview.work_locations && <fieldset>
+        <legend>Where you can work</legend>
+        <p className="muted">A hard requirement for every source. Nova shows a job only when its posting allows work from this
+          country and does not exclude this state. A job whose location is unclear is held, unscored, under the
+          Work location unverified filter. The word “Remote” alone never counts.</p>
+        <label>Country<select name="work_country" defaultValue={settings.work_country ?? "United States"}>
+          {overview.work_locations.countries.map(name => <option key={name}>{name}</option>)}
+        </select></label>
+        <label>State (United States only)<select name="work_region" defaultValue={settings.work_region ?? "Texas"}>
+          <option value="">Any state</option>
+          {overview.work_locations.states.map(name => <option key={name}>{name}</option>)}
+        </select></label>
+        {overview.geography_review && <p className="muted">Last location review: {overview.geography_review.reviewed} jobs ·
+          {" "}{overview.geography_review.excluded} outside your location ({overview.geography_review.archived} removed from the
+          active list, {overview.geography_review.kept_protected} kept because you saved or worked on them) ·
+          {" "}{overview.geography_review.verify} awaiting a location check.</p>}
+      </fieldset>}
       <fieldset>
         <legend>2 · Main source: TheirStack</legend>
         <p className="muted">Covers LinkedIn, Indeed and company career sites. The free plan includes 350 jobs a month.

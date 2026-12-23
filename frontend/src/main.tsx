@@ -17,7 +17,7 @@ import { AddJobForm, JobDetails, Modal } from "./job-dialogs";
 import { Experience, SimulatedBudget } from "./matching";
 import { ApplicationsPage, AskNova, FollowUps, InterviewsPage, TrackApplication, upcomingInterviews, type TrackingOverview } from "./tracking";
 import {
-  api, filters, freshnessLabel, greeting, loadShowExcluded, salary, saveShowExcluded, selectJobs, shortlistEligible, status, visibleJobs,
+  api, filters, freshnessLabel, greeting, heldForLocation, loadShowExcluded, salary, saveShowExcluded, selectJobs, shortlistEligible, status, visibleJobs,
   type Dashboard, type Filter, type Job, type JobInput, type Preferences, type Sort,
 } from "./jobs";
 import "./styles.css";
@@ -162,7 +162,8 @@ function Listings({ jobs, saved, filter, setFilter, add, open }: {
   const active = saved ? "all" : filter;
   const matches = selectJobs(jobs, active, query, sort);
   const results = visibleJobs(matches, showExcluded, active);
-  const hidden = matches.length - results.length;
+  const held = active === "location" || active === "dismissed" ? 0 : matches.filter(heldForLocation).length;
+  const hidden = matches.length - results.length - held;
   return <>
     <header className="hero page-hero"><h1>{saved ? "Saved" : "Opportunities"}</h1>
       <p className="hero-meta">{saved ? "Jobs you’ve saved for review" : "Discovered and manually added jobs"}</p>
@@ -183,11 +184,12 @@ function Listings({ jobs, saved, filter, setFilter, add, open }: {
         saveShowExcluded(event.target.checked);
       }} /> Show excluded jobs</label>
     </div>
-    <p className="result-count" role="status">{results.length} {results.length === 1 ? "job" : "jobs"}{hidden > 0 && ` · ${hidden} excluded hidden`}</p>
+    <p className="result-count" role="status">{results.length} {results.length === 1 ? "job" : "jobs"}{hidden > 0 && ` · ${hidden} excluded hidden`}{held > 0 && ` · ${held} awaiting work-location check (Status filter)`}</p>
     <div className="job-stack">
       {results.map(job => <JobCard key={job.id} job={job} open={() => open(job)} showStatus />)}
       {!results.length && <div className="card empty">
-        {hidden > 0 ? <p>Only excluded jobs match. Turn on Show excluded jobs to see them.</p> : query || (!saved && filter !== "all")
+        {hidden > 0 ? <p>Only excluded jobs match. Turn on Show excluded jobs to see them.</p>
+          : held > 0 ? <p>Only jobs awaiting a work-location check match. Choose Work location unverified to see them.</p> : query || (!saved && filter !== "all")
           ? <><p>No jobs match these filters.</p><button className="outline" onClick={() => { setQuery(""); setFilter("all"); }}>Clear filters</button></>
           : <><p>{saved ? "Your saved jobs will appear here." : "No jobs have been added."}</p>
             {saved ? <a href="#opportunities">Browse Opportunities</a> : <button className="outline" onClick={add}>Add job</button>}</>}
