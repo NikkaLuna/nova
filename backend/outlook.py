@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import UTC, datetime, time, timedelta
 from typing import Literal
@@ -12,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from .budget import CENTRAL
 from .discovery import Discovery, iso, parsed, run_lock
 from .discovery_schedule import DiscoverySchedule
-from .discovery_summary import RunSummary
+from .discovery_summary import RunSummary, strong_matches
 from .outlook_alerts import parse_alert
 from .outlook_graph import GraphInbox, OutlookAuth, OutlookAuthError, OutlookError
 from .screening import Result
@@ -171,14 +172,21 @@ class OutlookDiscovery:
             return None
         return key
 
-    def run(self, *, scheduled=False, now=None):
+    def run(self, *, scheduled=False, now=None, locked=False, reprocess_since=None):
+        """Check the mailbox. `locked` means the caller already holds the discovery run lock.
+
+        `reprocess_since` (manual only) rereads messages received since then even if they were processed before.
+        Listings already recorded stay deduplicated; the checkpoint never moves backward.
+        """
+        if scheduled and reprocess_since:
+            raise ValueError("Reprocessing is a manual action.")
         cleanup_at = now
         now = now or datetime.now(UTC)
         settings = self.settings()
         if scheduled and (not settings.enabled or settings.schedule.frequency == "disabled"
                           or self.auth.status()["status"] != "cached"):
             return {"status": "disabled", "notices": []}
-        with run_lock(self.store) as acquired:
+        with nullcontext(True) if locked else run_lock(self.store) as acquired:
             if not acquired:
                 return {"status": "running", "notices": ["Discovery is already in progress."]}
             settings = self.settings()
@@ -193,11 +201,15 @@ class OutlookDiscovery:
                     return {"status": "up_to_date", "notices": []}
                 previous = parsed(value(db, CHECKPOINT + mailbox))
                 lower = previous - timedelta(minutes=10) if previous else now - timedelta(hours=settings.lookback_hours)
+                if reprocess_since:
+                    lower = min(lower, reprocess_since)
                 run_id = db.execute("""INSERT INTO discovery_runs (trigger, started_at, status)
                                        VALUES (?, ?, 'running')""", (trigger, now.isoformat())).lastrowid
             summary = RunSummary()
-            metrics = dict(emails_checked=0, alerts_identified=0, listings_extracted=0, duplicates_skipped=0,
-                           outdated_skipped=0, jobs_needing_review=0, emails_already_processed=0, errors=0)
+            metrics = dict(emails_checked=0, alerts_identified=0, listings_extracted=0, links_ignored=0,
+                           duplicates_skipped=0, outdated_skipped=0, jobs_needing_review=0, emails_already_processed=0,
+                           errors=0)
+            stats = {}
             jobs = {}
             added = 0
             status = "complete"
@@ -206,10 +218,12 @@ class OutlookDiscovery:
                 for message in self.inbox.messages(settings, iso(lower), iso(now)):
                     metrics["emails_checked"] += 1
                     message_id = identity(message["id"])
-                    if self.processed(mailbox, "message", message_id):
+                    received = parsed(str(message.get("receivedDateTime") or "").replace("Z", "+00:00") or None)
+                    again = bool(reprocess_since and received and received >= reprocess_since)
+                    if not again and self.processed(mailbox, "message", message_id):
                         metrics["emails_already_processed"] += 1
                         continue
-                    findings = parse_alert(message, now)
+                    findings = parse_alert(message, now, stats)
                     if findings:
                         metrics["alerts_identified"] += 1
                     for key, finding in findings:
@@ -240,11 +254,15 @@ class OutlookDiscovery:
                 summary.errors.append(str(error))
                 if isinstance(error, OutlookAuthError):
                     auth_error = str(error)
+            metrics["links_ignored"] = stats.get("links_ignored", 0)
             self.discovery.cleanup(now=cleanup_at)
             if jobs:
                 with self.store.connect() as db:
                     active = {row[0] for row in db.execute("SELECT id FROM jobs WHERE archived_at IS NULL")}
-                self.discovery.matching.evaluate_saved([job for job_id, job in jobs.items() if job_id in active])
+                fresh = [job for job_id, job in jobs.items() if job_id in active]
+                # Evaluation skips jobs without a title, company and description, such as bare alert listings.
+                self.discovery.matching.evaluate_saved(fresh)
+                summary.strong = strong_matches(self.discovery.matching.recorded(job.id for job in fresh))
             details = {**vars(summary), "sources": {name: asdict(counts) for name, counts in summary.sources.items()},
                        "reasons": dict(summary.reasons), "outlook": metrics}
             with self.store.connect(write=True) as db:

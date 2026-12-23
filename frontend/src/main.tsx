@@ -7,8 +7,8 @@ import {
 import { AnalyticsPage } from "./analytics";
 import { Backups } from "./backups";
 import { Constellation, Moon, Orbit } from "./celestial";
-import { DiscoverySettingsPanel, DiscoveryStatus, discoveryLabel, runSummary, scheduleLabel,
-  type DiscoveryOverview, type DiscoveryRun, type DiscoverySettings } from "./discovery";
+import { DiscoverySettingsPanel, DiscoveryStatus, combinedSummary, discoveryLabel, runSummary, scheduleLabel,
+  type CombinedRun, type DiscoveryOverview, type DiscoverySettings } from "./discovery";
 import { DocumentsPage, ResumeSettings } from "./documents";
 import { InterviewPrepPage } from "./interview-prep";
 import { PositioningSettings } from "./positioning";
@@ -310,10 +310,11 @@ function App() {
     setData(previous => previous && { ...previous, settings: { ...previous.settings, ...updated } });
     setNotice("Preference saved.");
   });
+  // Run now checks every ready source: Outlook job alerts, then TheirStack and employer boards.
   const runNow = () => mutate(async () => {
-    const run = await api<DiscoveryRun>("/discovery/run", "POST");
+    const run = await api<CombinedRun>("/discovery/run-all", "POST");
     await Promise.all([refresh(), refreshDiscovery()]);
-    if (!run.id) setNotice(runSummary(run));
+    if (run.status === "running" || run.status === "disabled") setNotice(combinedSummary(run));
   });
   const schedulePreset = (mode: Preferences["mode"]) => mutate(async () => {
     if (!discovery) return;

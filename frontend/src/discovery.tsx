@@ -59,9 +59,8 @@ interface RunDetails extends Dispositions {
   sources: (Dispositions & { name: string; checked: number | null; added: number | null })[];
   reasons: Record<string, number> | null;
   errors: string[];
-  outlook?: { emails_checked: number; alerts_identified: number; listings_extracted: number;
-    duplicates_skipped: number; outdated_skipped: number; jobs_needing_review: number;
-    emails_already_processed: number; errors: number } | null;
+  outlook?: OutlookMetrics | null;
+  strong?: number | null;
   theirstack: {
     status: "successful" | "cooldown" | "disabled" | "budget_limit" | "error" | "not_searched" | "unavailable";
     credits_used: number | null;
@@ -69,6 +68,27 @@ interface RunDetails extends Dispositions {
     returned: number | null;
     last_balance_at?: string | null;
   };
+}
+
+interface OutlookMetrics {
+  emails_checked: number; alerts_identified: number; listings_extracted: number; links_ignored?: number;
+  duplicates_skipped: number; outdated_skipped: number; jobs_needing_review: number;
+  emails_already_processed: number; errors: number;
+}
+
+/** Home's Run now: Outlook job alerts, then TheirStack and employer boards, reported together. */
+export interface CombinedRun extends Partial<Dispositions> {
+  status: "complete" | "partial" | "failed" | "disabled" | "running";
+  started_at?: string;
+  finished_at?: string;
+  new_jobs?: number;
+  strong?: number | null;
+  outlook?: OutlookMetrics | null;
+  theirstack?: RunDetails["theirstack"] | null;
+  sources?: Record<string, { state: "ran" | "skipped" | "failed"; label: string; reason?: string; status?: string;
+    run?: DiscoveryRun | null }>;
+  errors?: Record<string, string[]>;
+  notices?: string[];
 }
 
 export interface ReviewLink { url: string; provider: string; notes: string[] }
@@ -85,6 +105,7 @@ export interface DiscoveryOverview {
   settings: DiscoverySettings;
   last_run: DiscoveryRun | null;
   outlook_run?: DiscoveryRun | null;
+  combined_run?: CombinedRun | null;
   review: ReviewLink[];
   search_max_cents: number;
   theirstack_key?: boolean;
@@ -227,6 +248,67 @@ export function runSummary(run: DiscoveryRun | null | undefined): string {
   return parts.join(" · ") + ".";
 }
 
+const combinedOutcomes = { complete: "succeeded", partial: "partially succeeded", failed: "failed" } as const;
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** One sentence for Run now across every source. Success, partial success and failure are worded distinctly. */
+export function combinedSummary(run: CombinedRun): string {
+  if (run.status === "running") return "A discovery run is already in progress. Try again when it finishes.";
+  if (run.status === "disabled") return "Set up discovery in Settings to start finding jobs: connect Outlook job alerts or turn on TheirStack.";
+  const when = run.finished_at ? ` ${centralDate(run.finished_at)}` : "";
+  const parts = [`Run now ${combinedOutcomes[run.status]}${when}`, plural(run.new_jobs ?? 0, "new job", "new jobs")];
+  if (run.strong) parts.push(plural(run.strong, "strong match", "strong matches"));
+  parts.push(...dispositionParts({ review: run.review ?? null, excluded: run.excluded ?? null, outdated: run.outdated ?? null,
+    duplicates: run.duplicates ?? null, outdated_duplicates: run.outdated_duplicates ?? null }));
+  const failed = Object.keys(run.errors ?? {});
+  if (failed.length) parts.push(`problems with ${failed.join(" and ")}`);
+  return parts.join(" · ") + ".";
+}
+
+/** Counts for the expandable Run now details. A missing figure is labeled unavailable, never shown as zero. */
+export function combinedLines(run: CombinedRun): string[] {
+  const count = (value: number | null | undefined, label: string) => `${label}: ${value ?? "unavailable"}`;
+  const lines: string[] = [];
+  const mailbox = run.sources?.outlook;
+  if (run.outlook) {
+    lines.push(count(run.outlook.emails_checked, "Outlook emails checked"), count(run.outlook.alerts_identified, "Job alerts identified"),
+      count(run.outlook.listings_extracted, "Valid listings extracted"), count(run.outlook.links_ignored, "Invalid email links ignored"));
+  } else if (mailbox) {
+    lines.push(`Outlook: ${mailbox.state === "skipped" ? `not checked. ${mailbox.reason ?? ""}`.trim() : "failed"}`);
+  }
+  const stack = run.sources?.discovery;
+  if (run.theirstack) {
+    lines.push(`TheirStack listings retrieved: ${run.theirstack.returned ?? 0} · ${theirstackStatuses[run.theirstack.status]}` +
+      (run.theirstack.credits_used === null ? " · credits used unavailable" : ` · ${run.theirstack.credits_used} credits used`));
+  } else if (stack) {
+    lines.push(`TheirStack and employer boards: ${stack.state === "skipped" ? `not checked. ${stack.reason ?? ""}`.trim() : "failed"}`);
+  }
+  lines.push(count(run.new_jobs, "Unique new jobs"), count(run.duplicates, "Duplicates skipped"),
+    count(run.outdated, "Outdated listings skipped"));
+  if (run.outdated_duplicates) lines.push(count(run.outdated_duplicates, "Outdated and duplicate (counted once)"));
+  lines.push(count(run.excluded, "Excluded jobs"), count(run.review, "Jobs needing review"), count(run.strong, "Strong matches"));
+  return lines;
+}
+
+export function CombinedStatus({ run }: { run: CombinedRun }) {
+  const sources = Object.values(run.sources ?? {});
+  return <div className="discovery-status">
+    <p role="status">{combinedSummary(run)}</p>
+    {sources.length > 0 && <details className="discovery-details">
+      <summary>Run now details</summary>
+      <ul>{combinedLines(run).map(line => <li key={line}>{line}</li>)}</ul>
+      {Object.entries(run.errors ?? {}).map(([source, notes]) => <div key={source}>
+        <p>{source}: errors and warnings</p>
+        <ul className="warnings">{notes.map(note => <li key={note}>{note}</li>)}</ul>
+      </div>)}
+      {sources.filter(source => source.run).map(source => <div key={source.label}>
+        <p><strong>{source.label}</strong></p>
+        <RunStatus run={source.run} />
+      </div>)}
+    </details>}
+  </div>;
+}
+
 export function creditLine(credits?: Credits) {
   if (!credits) return "";
   const remaining = credits.provider_remaining === null ? "" : ` · ${credits.provider_remaining} left on the account`;
@@ -235,6 +317,8 @@ export function creditLine(credits?: Credits) {
 }
 
 export function DiscoveryStatus({ overview }: { overview?: DiscoveryOverview }) {
+  // The latest Run now is reported as one result until a scheduled or source-only check replaces it.
+  if (overview?.combined_run) return <CombinedStatus run={overview.combined_run} />;
   return <>
     <RunStatus run={overview?.last_run} />
     {overview?.outlook_run && <RunStatus run={overview.outlook_run} />}
@@ -256,6 +340,7 @@ export function RunStatus({ run }: { run?: DiscoveryRun | null }) {
       </li>)}</ul>}
       {details?.outlook && <p>
         {details.outlook.duplicates_skipped} duplicate listings skipped · {details.outlook.outdated_skipped} other outdated listings skipped
+        {details.outlook.links_ignored !== undefined && ` · ${details.outlook.links_ignored} invalid email links ignored`}
         {details.outlook.emails_already_processed > 0 && ` · ${details.outlook.emails_already_processed} emails already processed`}
       </p>}
       {details?.theirstack.returned != null && <p>TheirStack returned {details.theirstack.returned} listings before local checks.</p>}

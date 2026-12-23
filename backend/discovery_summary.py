@@ -29,6 +29,7 @@ class RunSummary:
     theirstack_status: str = "disabled"
     theirstack_balance: int | None = None
     theirstack_usage_unknown: bool = False
+    strong: int = 0
 
     def source(self, name):
         return self.sources.setdefault(name, Counts())
@@ -52,6 +53,12 @@ class RunSummary:
             self.reasons.update(set(finding.notes) or {"Posting expired"})
         elif (added and screening.status == Result.REVIEW) or finding.availability == "review":
             counts.review += 1
+
+
+def strong_matches(evaluations):
+    """New jobs that passed screening and earned Nova's Recommended placement, as Home's Strong matches shows."""
+    return sum(job.screening.status == Result.PASS and evaluation.placement == "recommended"
+               for job, evaluation in evaluations)
 
 
 def legacy_summary(db, run):
@@ -139,6 +146,7 @@ def run_details(db, run):
     return {
         **totals, "sources": [{"name": name, **counts} for name, counts in sorted(sources.items())],
         "reasons": details["reasons"], "errors": details["errors"], "outlook": details.get("outlook"),
+        "strong": details.get("strong"),
         "theirstack": {"status": status, "credits_used": used, "credits_remaining": remaining,
                        "returned": credits[1] if credits[0] else None,
                        "last_balance_at": balance["recorded_at"] if balance is not None else None},

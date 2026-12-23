@@ -8,7 +8,7 @@ than 48 hours never becomes a job; one whose age cannot be established is kept a
 import json
 import os
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from statistics import median
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from . import freshness
 from .budget import CENTRAL, periods
 from .discovery_schedule import DiscoverySchedule
-from .discovery_summary import OUTDATED_NOTE, RunSummary, run_details
+from .discovery_summary import OUTDATED_NOTE, RunSummary, run_details, strong_matches
 from .discovery_web import MAX_CENTS, WebSearch
 from .evaluation import Matching
 from .job_urls import Board, board_for
@@ -533,10 +533,11 @@ class Discovery:
                            added=added)
         return job, added
 
-    def run(self, *, scheduled=False, now=None):
+    def run(self, *, scheduled=False, now=None, locked=False):
+        """TheirStack, employer boards and optional web search. `locked` means the caller holds the run lock."""
         cleanup_at = now
         now = now or datetime.now(UTC)
-        with run_lock(self.store) as acquired:
+        with nullcontext(True) if locked else run_lock(self.store) as acquired:
             if not acquired:
                 return {"status": "running", "notices": ["A discovery run is already in progress."]}
             config = self.settings()
@@ -635,6 +636,7 @@ class Discovery:
                 # Freshest first, so a tight evaluation budget goes to the newest postings.
                 ordered = [job for _, job in sorted(jobs.values(), key=lambda pair: (pair[0], pair[1].id), reverse=True)]
                 self.matching.evaluate_saved(ordered)
+                summary.strong = strong_matches(self.matching.recorded(job.id for job in ordered))
                 finished = True
             finally:
                 with self.store.connect(write=True) as db:

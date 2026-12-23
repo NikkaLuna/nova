@@ -232,6 +232,19 @@ class Matching:
                 refreshed += 1
         return refreshed
 
+    def recorded(self, job_ids) -> list[tuple[Job, Evaluation]]:
+        """Saved evaluations for these jobs, for run reporting. Never evaluates and never reserves budget."""
+        found = []
+        with self.store.connect() as db:
+            for job_id in job_ids:
+                try:
+                    job = self.store.get(db, job_id)
+                except KeyError:  # Merged or removed since the run recorded it.
+                    continue
+                if evaluation := self._cached(db, job, matching_facts(db, job.synthetic)):
+                    found.append((job, evaluation))
+        return found
+
     def _cached(self, db, job: Job, facts: list[Fact]) -> Evaluation | None:
         if not facts or job.screening.status == Result.EXCLUDE:
             return None

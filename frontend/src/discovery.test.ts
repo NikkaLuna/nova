@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { creditLine, discoveryLabel, runSummary, scheduleLabel, type DiscoveryOverview, type DiscoverySettings } from "./discovery";
+import { combinedLines, combinedSummary, creditLine, discoveryLabel, runSummary, scheduleLabel, type CombinedRun,
+  type DiscoveryOverview, type DiscoverySettings } from "./discovery";
 
 const settings: DiscoverySettings = {
   roles: ["AI Engineer"], secondary_roles: [], search_terms: [], avoid_titles: [], priority_work: [], lower_work: [], preferences_confirmed_at: null, theirstack: false, theirstack_schedule: "daily" as const,
@@ -45,5 +46,32 @@ describe("discovery summaries", () => {
       .toBe("Discovery · TheirStack + 3 boards");
     expect(creditLine({ used_this_month: 40, monthly_cap: 350, projected_month: 120, provider_remaining: 310, last_checked: null }))
       .toBe("40 of 350 credits used this month · 310 left on the account · about 120 at this pace");
+  });
+
+  it("reports Run now across Outlook and TheirStack, distinguishing success, partial success and failure", () => {
+    const run: CombinedRun = {
+      status: "complete", finished_at: "2026-12-23T02:00:00+00:00", new_jobs: 7, strong: 1, review: 6, excluded: 0,
+      outdated: 0, duplicates: 1, outdated_duplicates: 0,
+      outlook: { emails_checked: 3, alerts_identified: 3, listings_extracted: 18, links_ignored: 18, duplicates_skipped: 4,
+        outdated_skipped: 0, jobs_needing_review: 14, emails_already_processed: 0, errors: 0 },
+      theirstack: { status: "successful", credits_used: 2, credits_remaining: 298, returned: 2 },
+      sources: { outlook: { state: "ran", label: "Outlook job alerts" }, discovery: { state: "ran", label: "TheirStack and employer boards" } },
+      errors: {},
+    };
+    expect(combinedSummary(run)).toMatch(/^Run now succeeded .* · 7 new jobs · 1 strong match · 6 need review · 1 duplicates\.$/);
+    expect(combinedLines(run)).toEqual(expect.arrayContaining([
+      "Outlook emails checked: 3", "Job alerts identified: 3", "Valid listings extracted: 18", "Invalid email links ignored: 18",
+      "TheirStack listings retrieved: 2 · TheirStack succeeded · 2 credits used", "Unique new jobs: 7", "Duplicates skipped: 1",
+      "Outdated listings skipped: 0", "Excluded jobs: 0", "Jobs needing review: 6", "Strong matches: 1"]));
+    const partial = { ...run, status: "partial" as const, errors: { "TheirStack and employer boards": ["TheirStack error"] } };
+    expect(combinedSummary(partial)).toContain("Run now partially succeeded");
+    expect(combinedSummary(partial)).toContain("problems with TheirStack and employer boards");
+    expect(combinedSummary({ ...partial, status: "failed" })).toContain("Run now failed");
+    expect(combinedSummary({ status: "running" })).toContain("already in progress");
+    expect(combinedSummary({ status: "disabled" })).toContain("Set up discovery in Settings");
+    const skipped: CombinedRun = { status: "complete", new_jobs: 0, strong: null, theirstack: null, outlook: null,
+      sources: { outlook: { state: "skipped", label: "Outlook job alerts", reason: "Connect Outlook in Settings to include job alerts." } } };
+    expect(combinedLines(skipped)).toContain("Outlook: not checked. Connect Outlook in Settings to include job alerts.");
+    expect(combinedLines(skipped)).toContain("Strong matches: unavailable");
   });
 });

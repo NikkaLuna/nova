@@ -39,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     discover.add_argument("--scheduled", action="store_true", help="Run only if a scheduled slot is due")
     outlook = commands.add_parser("outlook", help="Read job alerts from the dedicated Outlook inbox")
     outlook.add_argument("--scheduled", action="store_true", help="Run only if an Outlook slot is due")
+    outlook.add_argument("--reprocess-since", type=datetime.fromisoformat, metavar="ISO-TIME",
+                         help="Manual repair: reread messages received since this UTC time even if processed before")
     commands.add_parser("outlook-test", help="Verify silent Outlook authentication without processing job alerts")
     commands.add_parser("backup", help="Create the daily verified backup and rotate scheduled backups")
     args = parser.parse_args(argv)
@@ -61,7 +63,13 @@ def main(argv: list[str] | None = None) -> int:
                 print("Outlook inbox access verified with the cached Windows user session.")
                 return 0
             source = OutlookDiscovery(store) if args.command == "outlook" else Discovery(store)
-            result = source.run(scheduled=args.scheduled)
+            if args.command == "outlook" and args.reprocess_since:
+                if args.scheduled:
+                    parser.error("--reprocess-since is a manual option")
+                since = args.reprocess_since if args.reprocess_since.tzinfo else args.reprocess_since.replace(tzinfo=UTC)
+                result = source.run(reprocess_since=since)
+            else:
+                result = source.run(scheduled=args.scheduled)
             if args.scheduled and result["status"] in {"up_to_date", "disabled", "running"}:
                 return 0
             message = (f"{args.command}: {result['status']} checked {result.get('checked', 0)} added {result.get('added', 0)}"

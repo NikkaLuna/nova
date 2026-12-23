@@ -24,6 +24,23 @@ NONJOB = re.compile(r"unsubscribe|privacy policy|manage (?:settings|preferences)
 LABELED = re.compile(r"^(title|job title|company|employer|location|salary|compensation|posted(?: on)?|date posted|"
                      r"original posting date|description|summary|job id|requisition|employment(?: type)?|workplace)\s*:\s*(.+)$", re.I)
 LINK = re.compile(r"https://[^\s<>\]\"']+")
+# Alert headings, management links and card badges are never job titles, companies or descriptions.
+HEADING = re.compile(r"this email was (?:intended|sent) for|you are receiving|^©|copyright|all rights reserved|job alert|your (?:latest )?job matches|jobs? (?:you may be interested|for you)|recommended (?:jobs|for you)|"
+                     r"new jobs? (?:for|match)|jobs? match(?:ing)? your|has been created|(?:see|view) all jobs", re.I)
+NAV_LABEL = re.compile(r"^(?:manage|edit|delete|pause|stop|turn off|update)\b|unsubscribe|^job alerts?$|^help$|learn why", re.I)
+NAV_PATH = re.compile(r"/(?:alerts?|job-?alerts?|search(?:-results)?|saved-?searche?s?|settings|preferences|unsubscribe|"
+                      r"notifications?|feed|help|login|signin|sign-in|signup|register|account|profile|in|mynetwork|"
+                      r"messaging|premium)(?:/|$)", re.I)
+BADGE = re.compile(r"^(?:actively recruiting|easy apply|promoted|be an early applicant|top applicant|new|viewed|"
+                   r"\d+\+? (?:school )?alumni(?: work here)?|\d+\+? connections?(?: work here)?|\d+\+? applicants?|"
+                   r"(?:reposted|posted) .*\bago|\d+ (?:minutes?|hours?|days?|weeks?|months?) ago|apply with .*|"
+                   r"(?:fast growing|in your network|responsive employer).*|[·•|\s]+)$", re.I)
+SALARY = re.compile(r"\$\s?\d[\d,.]*\s*[kK]?(?:\s*/\s*(?:yr|year|hr|hour))?"
+                    r"(?:\s*[-–]\s*\$\s?\d[\d,.]*\s*[kK]?(?:\s*/\s*(?:yr|year|hr|hour))?)?")
+SEPARATOR = re.compile(r"^[-=_*·•\s]{3,}$")
+# Session, sign-in and personal tracking parameters are removed from every stored link.
+PRIVATE = {"token", "email", "auth", "redirect", "redirecturl", "midtoken", "midsig", "otptoken", "trkemail", "lipi",
+           "eid", "savedsearchauthtoken", "alertaction", "savedsearchid"}
 BLOCKS = {"p", "div", "tr", "td", "section", "article", "li", "ul", "ol", "blockquote", "table", "br", "hr",
           "h1", "h2", "h3", "h4", "h5", "pre"}
 
@@ -101,18 +118,23 @@ def posting_link(raw):
             continue
         board = board_for(raw)
         source = source_name(host)
-        if source == "LinkedIn" and (match := re.fullmatch(r"/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?", parts.path)):
-            return f"https://www.linkedin.com/jobs/view/{match[1]}", f"linkedin:{match[1]}", source
+        if source == "LinkedIn":
+            match = re.fullmatch(r"/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?", parts.path)
+            job = match[1] if match else next((value for key, value in pairs if key.casefold() == "currentjobid"
+                                               and re.fullmatch(r"\d{5,20}", value)), None)
+            # Only a specific job ID identifies a LinkedIn posting. Search, alert and profile links never do.
+            return (f"https://www.linkedin.com/jobs/view/{job}", f"linkedin:{job}", source) if job else None
         if source == "Indeed":
             key = next((value.lower() for name, value in pairs if name.casefold() in {"jk", "vjk"}
                         and re.fullmatch(r"[a-fA-F0-9]{8,64}", value)), None)
-            if key:
-                return f"https://www.indeed.com/viewjob?jk={key}", f"indeed:{key}", source
+            return (f"https://www.indeed.com/viewjob?jk={key}", f"indeed:{key}", source) if key else None
         identity = posting_identity(raw)
         if not identity:
             return None
-        strong = bool(board) or identity.startswith(("indeed:", "linkedin:"))
-        known_id = source and any(key.casefold() in {"joblistingid", "jobid", "jid", "job_id"} for key, _ in pairs)
+        strong = bool(board)
+        if not strong and NAV_PATH.search(parts.path):
+            return None
+        known_id = source and any(key.casefold() in {"joblistingid", "jobid", "jid", "job_id", "jl"} for key, _ in pairs)
         if not strong and not known_id and parts.path.rstrip("/").rsplit("/", 1)[-1].casefold() in {
                 "search", "apply", "view", "jobs", "careers", "openings"}:
             return None
@@ -122,8 +144,12 @@ def posting_link(raw):
         if NONJOB.search(parts.path):
             return None
         keep = [(key, value) for key, value in pairs if not key.lower().startswith("utm_")
-                and key.lower() not in TRACKING | {"token", "email", "auth", "redirect", "redirecturl"}]
+                and key.lower() not in TRACKING | PRIVATE]
         clean = urlunsplit(("https", host, parts.path, urlencode(keep), ""))
+        # Identify the cleaned link, so per-email session parameters never split one posting or get stored.
+        identity = posting_identity(clean)
+        if not identity:
+            return None
         return clean, identity, (source or (board.provider if board else "Employer career alert"))
     return None
 
@@ -173,66 +199,106 @@ def publication(raw, now):
     return freshness.Evidence(notes=["The alert's posting date could not be verified."])
 
 
-def parse_alert(message, now):
+def chrome(text):
+    """Alert headings, navigation, badges and forwarding headers, which never describe a listing."""
+    return bool(NONJOB.search(text) or HEADING.search(text) or NAV_LABEL.search(text) or BADGE.fullmatch(text)
+                or GENERIC.fullmatch(text) or SEPARATOR.fullmatch(text)
+                or re.match(r"^(?:from|sent|to|cc|subject|date):", text, re.I))
+
+
+def parse_alert(message, now, stats=None):
+    """Return (identity, Finding) pairs. `stats["links_ignored"]` counts distinct non-listing links in alerts."""
     lines = lines_for(message)
     anchors = []
+    ignored = set()
     for i, (label, href) in enumerate(lines):
-        if NONJOB.search(label):
-            continue
         # Forwarders frequently flatten links to their own line.
         urls = [href] if href else LINK.findall(label)
+        text = label if href else LINK.sub("", label).strip(" -:<>")
         for raw in urls:
-            link = posting_link(raw)
+            link = None if NONJOB.search(label) or NAV_LABEL.search(text) else posting_link(raw)
             if link:
-                anchors.append((i, label if href else LINK.sub("", label).strip(" -:<>"), link))
+                anchors.append((i, text, link))
+            elif raw.startswith("https://") or raw.startswith("http://"):
+                ignored.add(raw)
     if not anchors:
         return []
     subject = str(message.get("subject") or "")[:250]
     if NONJOB.search(subject) and not re.search(r"\b(?:jobs?|roles?|posting|opening)\b", subject, re.I):
         return []
 
-    findings = []
-    first_anchors = []
-    seen = set()
+    # Alert cards often repeat one posting link on a logo, the title and a button. Group them by posting.
+    groups = {}
     for item in anchors:
-        identity = item[2][1]
-        if identity not in seen:
-            first_anchors.append(item)
-            seen.add(identity)
-    for n, (i, label, (url, identity, source)) in enumerate(first_anchors):
-        upper = first_anchors[n + 1][0] if n + 1 < len(first_anchors) else len(lines)
-        lower = first_anchors[n - 1][0] + 1 if n else 0
-        after = [text for text, href in lines[i + 1:min(upper, i + 11)] if text and not href and not LINK.search(text)]
-        prior = [text for text, href in lines[max(lower, i - 5):i] if text and not href and not LINK.search(text)]
+        groups.setdefault(item[2][1], []).append(item)
+    ordered = sorted(groups.values(), key=lambda group: group[0][0])
+    findings = []
+    for n, group in enumerate(ordered):
+        first = group[0][0]
+        named = next((item for item in group if item[1] and not GENERIC.fullmatch(item[1]) and not chrome(item[1])), None)
+        i, label = (named[0], named[1]) if named else (first, "")
+        url, identity, source = group[0][2]
+        upper = ordered[n + 1][0][0] if n + 1 < len(ordered) else len(lines)
+        lower = ordered[n - 1][-1][0] + 1 if n else 0
+        # A card ends at the next unrelated link, such as "See all jobs" before the footer.
+        own = {index for index, *_ in group}
+        after = []
+        for index in range(i + 1, min(upper, i + 11)):
+            text, href = lines[index]
+            if (href or LINK.search(text)) and index not in own:
+                break
+            if text and not href:
+                after.append(text)
+        prior = [text for text, href in lines[max(lower, first - 5):first] if text and not href and not LINK.search(text)]
         fields = {}
-        for entry in [*after, *(prior if not n or not label or GENERIC.fullmatch(label) else [])]:
+        for entry in [*after, *(prior if not n or not label else [])]:
             if match := LABELED.fullmatch(entry):
                 fields.setdefault(match[1].casefold(), match[2])
         title = fields.get("job title") or fields.get("title") or label
-        if not title or GENERIC.fullmatch(title):
+        above = not label and not (fields.get("job title") or fields.get("title"))
+        if above:
+            # Card text above a generic link: the title is the nearest role-like line, never a heading.
             title = next((value for value in reversed(prior) if len(value) <= 130 and not LABELED.fullmatch(value)
-                          and not GENERIC.fullmatch(value) and not NONJOB.search(value)
-                          and re.search(r"\b(?:engineer|developer|analyst|designer|architect|manager|specialist|lead|director)\b",
-                                        value, re.I)), "")
-        if not title or len(title) > 160 or NONJOB.search(title):
+                          and not chrome(value)
+                          and re.search(r"\b(?:engineer|developer|analyst|designer|architect|manager|specialist|lead|"
+                                        r"director|scientist|programmer)\b", value, re.I)), "")
+        if not title or len(title) > 160 or chrome(title):
+            ignored.add(url)
             continue
         company = fields.get("company") or fields.get("employer") or ""
+        location = fields.get("location") or ""
+        salary = fields.get("salary") or fields.get("compensation")
+        used = set()
         if not company and (at := re.fullmatch(r"(.+) at (.{2,100})", title, re.I)):
             title, company = at.groups()
-        location = fields.get("location") or next((entry for entry in after[:3]
-                   if re.fullmatch(r"(?:Remote(?:\s*[-–·].*)?|[^,]{2,30},\s*[A-Z]{2})(?:\s*\(Remote\))?", entry)), "")
+        if above and not company:
+            # Lines that follow the title in the same card hold the company, then the location.
+            rest = [value for value in prior[prior.index(title) + 1:] if not LABELED.fullmatch(value) and not chrome(value)]
+            company = rest[0] if rest else ""
+            location = location or (rest[1] if len(rest) > 1 else "")
+        # Lines after a generic link may belong to the next card, so only named links use them.
+        card = [] if above else after
         if not company:
-            company_location = next((entry for entry in after[:3] if re.fullmatch(
-                r"[^·•]{2,90}\s*[·•]\s*(?:Remote(?:[ -].*)?|[^,]{2,30},\s*[A-Z]{2})", entry)), "")
-            if company_location:
-                named, place = (part.strip() for part in re.split(r"[·•]", company_location, maxsplit=1))
-                company, location = named, location or place
-        # On generic-link formats, only labeled fields are pulled from preceding lines.
+            for entry in card[:3]:
+                match = re.fullmatch(r"([^·•]{2,100}?)\s*[·•]\s*(.{2,200})", entry)
+                if match and not LABELED.fullmatch(entry) and not chrome(entry):
+                    company = match[1].strip()
+                    for part in (piece.strip() for piece in re.split(r"[·•]", match[2])):
+                        if SALARY.fullmatch(part):
+                            salary = salary or part
+                        elif part and not location:
+                            location = part
+                    used.add(entry)
+                    break
+        if not location:
+            location = next((entry for entry in card[:3] if entry not in used and re.fullmatch(
+                r"(?:Remote(?:\s*[-–·].*)?|[^,]{2,30},\s*[A-Z]{2})(?:\s*\(Remote\))?", entry)), "")
+            used.add(location)
+        if not salary:
+            salary = next((entry for entry in card[:4] if SALARY.fullmatch(entry)), None)
+            used.add(salary)
         desc = fields.get("description") or fields.get("summary") or "\n".join(
-            entry for entry in after if not LABELED.fullmatch(entry) and not NONJOB.search(entry)
-            and not GENERIC.fullmatch(entry) and not re.match(r"^(?:from|sent|to|subject):", entry, re.I)
-        )
-        salary = fields.get("salary") or fields.get("compensation")
+            entry for entry in card if entry not in used and not LABELED.fullmatch(entry) and not chrome(entry))
         if salary:
             desc = f"{desc}\nSalary: {salary}".strip()
         posted = fields.get("original posting date")
@@ -254,4 +320,6 @@ def parse_alert(message, now):
                           ("Extracted from a job alert; confirm terms with the employer.", *warnings), evidence)))
         if len(findings) > 100:
             raise OutlookError("An alert exceeded the local listing limit. The mailbox checkpoint was kept for retry.")
+    if stats is not None and findings:
+        stats["links_ignored"] = stats.get("links_ignored", 0) + len(ignored)
     return findings

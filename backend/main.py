@@ -29,6 +29,7 @@ from .evidence import Evaluation, EvaluationSummary
 from .inventory import AddFact, DEMO, Fact, Inventory, InventoryImport, Review
 from .inventory_markdown import MarkdownInventory, parse_markdown_inventory
 from .openai_extraction import OptionalExtraction
+from .discovery_all import latest as combined_run, run_all
 from .outlook import OutlookDiscovery, OutlookSettings
 from .outlook_graph import OutlookError
 from .posting_extraction import PostingExtractor
@@ -173,7 +174,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     # Reading discovery state never starts a run or any paid work. Only Run now and the scheduled runner do.
     @app.get("/api/discovery")
     def discovery_overview():
-        return {**discovery.overview(), "search_max_cents": SEARCH_MAX_CENTS}
+        return {**discovery.overview(), "search_max_cents": SEARCH_MAX_CENTS, "combined_run": combined_run(store)}
 
     @app.put("/api/discovery/settings")
     def discovery_settings(settings: DiscoverySettings) -> DiscoverySettings:
@@ -233,6 +234,11 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     @app.post("/api/discovery/run")
     def run_discovery():
         return discovery.run()
+
+    @app.post("/api/discovery/run-all")
+    def run_all_discovery():
+        # Home's Run now: Outlook alerts, then TheirStack and boards, under one lock. Settings keeps each source's own check.
+        return run_all(discovery, outlook)
 
     @app.get("/api/jobs/{job_id}/sources")
     def job_sources(job_id: str):
