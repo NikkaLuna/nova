@@ -8,6 +8,42 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-23 (morning, part 4) · Claude Code · Manual résumé bullet order
+
+- **Editor (`frontend/src/documents.tsx`).**
+  - Each experience and project bullet has visible **↑ Up** and **↓ Down** buttons beside the existing Remove. The buttons are disabled at the ends of a section.
+  - `moveBullet` moves the same line object and sets `group.owner_order`.
+  - A live **Preview** under the editor uses `livePreview`, which swaps each section's preview bullets for the draft's current bullets by line id.
+  - Add, Remove, text editing, the cover-letter editor and the saved-view preview are unchanged.
+  - Drag-and-drop was not added. A textarea inside a draggable row conflicts with text selection, and the buttons cover the need.
+- **Backend.**
+  - `Group.owner_order` defaults to false, so generation and older documents are unaffected.
+  - `fit_resume` never picks overflow removals from an arranged section. If nothing else can go, it reports overflow with a note that the owner's bullets were kept.
+  - `use_space` never adds to an arranged section.
+  - Any failed check of an arranged résumé adds a note telling the owner to edit those bullets.
+  - `_preview` now gives bullet entries their line `id`.
+  - `revise` compares against the parsed stored content, so re-saving older content without the flag adds no revision.
+  - No schema change.
+- **Tests (baseline taken first).** No new failures:
+
+  | Suite | Before | After |
+  |---|---|---|
+  | pytest | 262 passed, 4 failed | 267 passed, the same 4 failed |
+  | Vitest | 19 passed | 21 passed |
+  | Build | passed | passed |
+  | Edge | 13 passed, 3 failed | 14 passed, the same 3 failed |
+
+  - New: `tests/test_bullet_order.py` (5 tests), two Vitest cases, and `frontend/browser/resume-bullet-order.spec.ts`. The spec is named to run after `dashboard.spec.ts`; run first, it broke five dashboard tests that expect an empty database.
+  - Temporarily disabling either fitter guard fails 2 of the new tests.
+- **Real Word.** Ran on a scratch copy of the verified 9:00 AM backup `nova-backup-20261223T150001251623Z-scheduled-f81297fe`, using the existing Thatch "Software Engineer: Backend" résumé, revision 3, without regenerating it.
+  - Before: 2 pages, 48 pt bottom whitespace, 31 pt on page one.
+  - Swapping bullets 1 and 3 in the Swift Transportation engagement: verified in Word, 2 pages, 48/31 pt, exported.
+  - The bullets keep the new order in the DOCX.
+  - Margins, page size and paragraph formats are identical (44 paragraphs).
+  - Other sections, the inventory and the usage table are unchanged, and the live database checksum is unchanged.
+  - The scratch copy was deleted.
+- **Next.** The owner can restart Nova on 8765 to load this along with the earlier commits.
+
 ## 2026-12-23 (morning, part 3) · Claude Code · Automatic backups enabled
 
 - **Before.** Automatic backups were off: `Nova Backup` had never been registered and no scheduled backup existed. Only manual and pre-migration backups were in the folder.

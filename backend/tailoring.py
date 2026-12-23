@@ -70,6 +70,7 @@ class Group(BaseModel):
     bullets: list[Line]
     candidates: list[str] = Field(default_factory=list)
     portfolio_section: str = ""             # Exact inventory section for a portfolio project without a profile item.
+    owner_order: bool = False               # The owner arranged these bullets: fitting never adds, removes or reorders them.
 
 
 class ResumeContent(BaseModel):
@@ -1131,7 +1132,7 @@ def use_space(content: ResumeContent, items, facts: dict[str, Fact], score: dict
         options = []
         for group in content.groups:
             index = positions.get(group.item_id)
-            if index is None:
+            if index is None or group.owner_order:
                 continue
             on_second = measured.paragraph_pages[index - 1] == 2
             if last_filled and (on_second or first_filled):
@@ -1221,11 +1222,16 @@ def fit_resume(content: ResumeContent, items, facts: dict[str, Fact], job: Job, 
                 # The owner's own lines are removed last.
                 removable = [(score.get(line.fact_ids[0] if line.fact_ids else "", 0) + (100 if line.origin == "owner" else 0),
                               index, group, line)
-                             for group in content.groups if len(group.bullets) > MIN_BULLETS.get(kinds.get(group.item_id), 1)
+                             for group in content.groups if not group.owner_order
+                             and len(group.bullets) > MIN_BULLETS.get(kinds.get(group.item_id), 1)
                              for index, line in enumerate(group.bullets)]
                 if not removable:
-                    notes.append("The résumé still runs past two pages with the minimum bullets. Shorten the wording "
-                                 "of long bullets or remove a section, then check again.")
+                    if any(group.owner_order for group in content.groups):
+                        notes.append("The résumé runs past two pages. Nova kept the bullets and order you arranged and "
+                                     "removed nothing from those sections. Shorten or remove a bullet, then save again.")
+                    else:
+                        notes.append("The résumé still runs past two pages with the minimum bullets. Shorten the wording "
+                                     "of long bullets or remove a section, then check again.")
                     return content, PageCheck(status="overflow", pages=measured.pages, renderer=renderer.name,
                                               checked_at=checked_at(), notes=notes, fill=measured.fill)
                 _, _, group, line = min(removable, key=lambda entry: (entry[0], -entry[1]))
@@ -1260,6 +1266,9 @@ def fit_resume(content: ResumeContent, items, facts: dict[str, Fact], job: Job, 
             notes.append("Word found a stranded title or a bullet split across pages. Edit the content before exporting.")
         if status == "underflow":
             notes.append("The résumé is still one page. Nova found no additional relevant evidence that would produce two clean pages.")
+        if status != "verified" and any(group.owner_order for group in content.groups):
+            notes.append("Nova did not add, remove or reorder bullets in the sections you arranged. "
+                         "Edit those bullets to fit two pages.")
         return content, PageCheck(status=status, pages=measured.pages, renderer=renderer.name, checked_at=checked_at(),
                                   notes=notes, fill=measured.fill, bottom_whitespace_pt=measured.bottom_whitespace_pt,
                                   first_page_whitespace_pt=measured.first_page_whitespace_pt,

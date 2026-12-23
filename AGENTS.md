@@ -29,6 +29,8 @@ Read DISCOVERY.md for sourcing rules and required offline tests.
 
 **Permanent Quick Delete requirement.** Every Opportunities card has a visible Delete button. Deleting needs no reason and no confirmation for ordinary jobs, removes the job at once and offers a brief Undo. It reuses archival: the record and its identity stay, so discovery never re-adds it, and discovery statistics, analytics, documents and application history are kept. Jobs with saved status, notes, documents, interview preparation or application history require confirmation first. Undo restores only jobs the owner deleted.
 
+**Permanent manual bullet order requirement.** The résumé editor keeps its Add and Remove controls unchanged and gives every experience and project bullet visible Move up and Move down buttons. The preview follows the editor's order immediately. Moving a bullet marks its section as arranged by the owner (`owner_order`). Arranged sections keep their exact bullets, order, text, evidence and metadata through saving, reopening, approval and Word export. Page fitting and space optimization never add, remove or reorder bullets in an arranged section. If the résumé then fails two pages or the page-fill target, Nova reports it and leaves the content for the owner to edit. Reordering changes only that tailored résumé, never the inventory or another document, and makes no OpenAI or provider call. The two-page Word gate, template formatting and existing fitter apply unchanged to every other section.
+
 # Shared development workflow
 The owner alternates between OpenAI Codex (this file) and Claude Code (CLAUDE.md). Both follow the same rules and documents. Neither has private instructions that change Nova's behaviour.
 

@@ -276,6 +276,8 @@ a.outline, a.primary { text-decoration: none; color: inherit; }
 .diff del { background: #5a3846; color: #f1d5df; }
 .line-editor { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid #3f3d48; }
 .line-editor textarea { min-height: 3.2em; }
+.line-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+.line-actions .text-button:disabled { opacity: .45; }
 .slot-table { width: 100%; border-collapse: collapse; font-size: .85em; }
 .slot-table th, .slot-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #3f3d48; vertical-align: top; }
 @media (max-width: 760px) { .compare { grid-template-columns: 1fr; } }

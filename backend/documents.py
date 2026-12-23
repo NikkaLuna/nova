@@ -29,7 +29,7 @@ from .tailoring import (Content, CoverContent, PageCheck, ResumeContent, ats_rep
                         draft_cover_letter, draft_resume, fit_resume, ranked_facts, render, render_cover, resume_plan,
                         consulting_clients, section_roles)
 from .word_pages import Renderer, RendererUnavailable
-from .word_template import LETTER_LAYOUTS, TemplateStructure, analyze, check_export, visible_text
+from .word_template import LETTER_LAYOUTS, Block, TemplateStructure, analyze, check_export, visible_text
 
 
 MAX_TEMPLATE_BYTES = 10_000_000
@@ -545,10 +545,19 @@ class Documents:
         lines.append({"role": "summary", "text": visible_text(plan.summary)})
         if plan.skills:
             lines += [{"role": "heading", "text": "TECHNICAL SKILLS"}, {"role": "skills", "text": " · ".join(plan.skills)}]
+        # Each bullet carries its line id, so the editor can show reordered or edited bullets before saving.
+        ids: dict[str, list[str]] = {}
+        for group in content.groups:
+            for line in group.bullets:
+                ids.setdefault(visible_text(Block(role="bullet", text=line.text, lead_in=line.lead_in)), []).append(line.id)
         for section, blocks in plan.sections.items():
             if blocks:
                 lines.append({"role": "heading", "text": headings.get(section, section.upper())})
-                lines += [{"role": block.role, "text": visible_text(block)} for block in blocks]
+                for block in blocks:
+                    entry = {"role": block.role, "text": visible_text(block)}
+                    if block.role == "bullet" and ids.get(entry["text"]):
+                        entry["id"] = ids[entry["text"]].pop(0)
+                    lines.append(entry)
         return lines
 
     def revise(self, document_id: str, change: Revise, origin="owner") -> DocumentView:
@@ -561,7 +570,7 @@ class Documents:
                 content = parse_content(change.content)
             except ValidationError as error:
                 raise ValueError("The document content is incomplete or invalid.") from error
-            if content.model_dump() == json.loads(latest["content"]):
+            if content.model_dump() == parse_content(json.loads(latest["content"])).model_dump():
                 return self._view(db, document_id)
             self._insert_revision(db, document_id, latest["revision"] + 1, content, origin)
             return self._view(db, document_id)

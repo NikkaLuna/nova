@@ -134,6 +134,25 @@ Phase 6 (tests/test_release.py, Dec 18, 2026):
 - Quick Delete hides the job at once, Undo restores it, and rediscovery never re-adds it. Source rows, analytics records, documents and application history remain. Saved or worked-on jobs need confirmation (HTTP 428 from the API). Undo never revives a job archived for age or location. `frontend/browser/delete.spec.ts` checks the visible button, no dialog for an ordinary job, Undo and the confirmation for a saved job in Edge.
 - Tests never reach the internet: `tests/conftest.py` blocks real connections.
 
+## Permanent manual bullet order gate
+
+- `tests/test_bullet_order.py` must keep passing.
+  - A reordered section keeps every line's id, text, evidence and metadata in the new order through save, reopen, approval, the preview ids and the exported Word file.
+  - Add and Remove combined with reordering save exactly as arranged.
+  - The fitter refills an unarranged section as before but never adds to, removes from or reorders an arranged one.
+  - An arranged résumé that overflows is reported as overflow, with the content kept and the last finished revision still downloadable.
+  - Neither the inventory nor another résumé changes.
+  - Re-saving older stored content without the flag adds no revision.
+  - Disabling either fitter guard must fail the tests.
+- `frontend/src/documents.test.ts` covers `moveBullet` (boundaries, the section flag) and the live preview (order, edits, removals and additions).
+- `frontend/browser/resume-bullet-order.spec.ts` checks in Edge:
+  - visible arrows, disabled at the ends;
+  - the preview updating before saving;
+  - Remove and Add after moving;
+  - the saved, reloaded and downloaded DOCX order.
+  - It is named to run after `dashboard.spec.ts`, which expects an empty database.
+- Real Word: on a scratch copy of a verified backup, reorder one existing résumé without regenerating it. It must stay at exactly two pages with unchanged margins, paragraph formats and page-two whitespace, and the live database must stay unchanged.
+
 ## Production job data
 
 - Check both cleanup thresholds at startup, on the 15-minute sweep, and after discovery. Archive eligible unsaved automatic discoveries when the original posting is proven older than 48 hours or its initial-discovery age reaches the configured limit (72 hours for the owner). At exactly 48 hours the posting is still within the window. Unknown and conflicting dates use only the intake timer. Rediscovery preserves both clocks and suppressed identities. Preserve saved and manual jobs, notes, documents, application history and interview preparation. Verify dashboard counts, zero provider calls and conservative legacy provenance recovery from a verified backup.

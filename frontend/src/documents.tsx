@@ -18,7 +18,8 @@ interface Template {
   structure: { slots: Slot[]; problems: string[]; warnings: string[] };
 }
 interface Line { id: string; text: string; fact_ids: string[]; lead_in: string; rationale: string; origin: string }
-interface Group { item_id: string; bullets: Line[]; candidates: string[] }
+interface Group { item_id: string; bullets: Line[]; candidates: string[]; owner_order?: boolean }
+interface PreviewLine { role: string; text: string; id?: string }
 interface PageCheck {
   status: string; pages: number | null; target: number; renderer: string; checked_at: string; notes: string[];
   bottom_whitespace_pt?: number | null; remaining_body_pt?: number | null;
@@ -37,7 +38,7 @@ export interface DocumentView {
   facts: Record<string, FactView>; originals: Record<string, string>;
   revisions: { revision: number; origin: string; created_at: string; approved_at: string | null; exported: boolean }[];
   status: "ready" | "needs_attention" | "draft"; download_revision: number | null;
-  labels: Record<string, string>; preview: { role: string; text: string }[]; job: { title: string; company: string };
+  labels: Record<string, string>; preview: PreviewLine[]; job: { title: string; company: string };
 }
 interface DocumentSummary {
   id: string; job_id: string; kind: Kind; revision: number; exported: number; download_revision: number | null;
@@ -329,9 +330,39 @@ function SetupPanel({ setup, reload, onReady, kind }: { setup: Setup; reload: ()
 
 // Document screen -----------------------------------------------------------------------------------
 
-function Preview({ view }: { view: DocumentView }) {
+/** Move one bullet within its section. Marks the section as arranged by the owner, so page fitting keeps it as is. */
+export function moveBullet(content: DocumentView["content"], groupIndex: number, lineIndex: number, step: -1 | 1) {
+  const group = content.groups![groupIndex];
+  const target = lineIndex + step;
+  if (target < 0 || target >= group.bullets.length) return;
+  const [line] = group.bullets.splice(lineIndex, 1);
+  group.bullets.splice(target, 0, line);
+  group.owner_order = true;
+}
+
+/** The saved preview with each section's bullets replaced by the editor's current bullets, in their current order. */
+export function livePreview(view: Pick<DocumentView, "content" | "preview">, draft: DocumentView["content"]): PreviewLine[] {
+  const owner = new Map<string, number>();
+  view.content.groups?.forEach((group, index) => group.bullets.forEach(line => owner.set(line.id, index)));
+  const groupAt = (line: PreviewLine) => line.id === undefined ? undefined : owner.get(line.id);
+  const last = new Map<number, number>();
+  view.preview.forEach((line, position) => { const group = groupAt(line); if (group !== undefined) last.set(group, position); });
+  const seen = new Map<number, number>();
+  const shown = (line: Line) => [line.lead_in, line.text].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  return view.preview.flatMap((line, position) => {
+    const group = groupAt(line);
+    if (group === undefined) return [line];
+    const bullets = draft.groups?.[group]?.bullets ?? [];
+    const slot = seen.get(group) ?? 0;
+    seen.set(group, slot + 1);
+    const here = [...bullets.slice(slot, slot + 1), ...(last.get(group) === position ? bullets.slice(slot + 1) : [])];
+    return here.map(entry => ({ role: "bullet", text: shown(entry), id: entry.id }));
+  });
+}
+
+function Preview({ view, lines = view.preview }: { view: DocumentView; lines?: PreviewLine[] }) {
   return <article className={`document-preview ${view.kind}`} aria-label={`${documentLabel(view.kind)} preview`}>
-    {view.preview.map((line, index) => line.role === "heading" ? <h4 key={index}>{line.text}</h4>
+    {lines.map((line, index) => line.role === "heading" ? <h4 key={index}>{line.text}</h4>
       : <p key={index} className={`preview-${line.role}`}>{line.text}</p>)}
   </article>;
 }
@@ -354,9 +385,16 @@ function Editor({ view, save, cancel, busy }: { view: DocumentView; save: (conte
   const update = (change: (content: DocumentView["content"]) => void) => setDraft(previous => {
     const next = structuredClone(previous); change(next); return next;
   });
-  const area = (line: Line, label: string, onChange: (text: string) => void, onRemove?: () => void) => <div className="line-editor" key={line.id}>
+  const area = (line: Line, label: string, onChange: (text: string) => void, onRemove?: () => void,
+                move?: { up?: () => void; down?: () => void }) => <div className="line-editor" key={line.id}>
     <textarea aria-label={label} value={line.text} maxLength={1200} onChange={event => onChange(event.target.value)} />
-    {onRemove && <button className="text-button" onClick={onRemove}>Remove</button>}
+    <div className="line-actions">
+      {move && <>
+        <button className="text-button" aria-label={`Move ${label} up`} title="Move up" disabled={!move.up} onClick={move.up}>↑ Up</button>
+        <button className="text-button" aria-label={`Move ${label} down`} title="Move down" disabled={!move.down} onClick={move.down}>↓ Down</button>
+      </>}
+      {onRemove && <button className="text-button" onClick={onRemove}>Remove</button>}
+    </div>
   </div>;
   return <section className="document-editor">
     <p className="muted">Edit the wording freely. When you save, Nova checks every change against your inventory and refits the pages.</p>
@@ -373,7 +411,9 @@ function Editor({ view, save, cancel, busy }: { view: DocumentView; save: (conte
       <h3>{view.labels[group.item_id] ?? "Section"}</h3>
       {group.bullets.map((line, lineIndex) => area(line, `Bullet ${lineIndex + 1} for ${view.labels[group.item_id] ?? "section"}`,
         text => update(content => { const target = content.groups![groupIndex].bullets[lineIndex]; target.text = text; target.origin = "owner"; }),
-        () => update(content => { const removed = content.groups![groupIndex].bullets.splice(lineIndex, 1)[0]; content.groups![groupIndex].candidates.unshift(...removed.fact_ids.slice(0, 1)); })))}
+        () => update(content => { const removed = content.groups![groupIndex].bullets.splice(lineIndex, 1)[0]; content.groups![groupIndex].candidates.unshift(...removed.fact_ids.slice(0, 1)); }),
+        { up: lineIndex > 0 ? () => update(content => moveBullet(content, groupIndex, lineIndex, -1)) : undefined,
+          down: lineIndex < group.bullets.length - 1 ? () => update(content => moveBullet(content, groupIndex, lineIndex, 1)) : undefined }))}
       {group.candidates.some(id => view.facts[id]) && <details><summary>Add another accomplishment</summary>
         <ul className="candidates">{group.candidates.filter(id => view.facts[id]).slice(0, 25).map(id => <li key={id}>
           {view.facts[id].text}
@@ -390,6 +430,7 @@ function Editor({ view, save, cancel, busy }: { view: DocumentView; save: (conte
       <button className="primary" disabled={busy || JSON.stringify(draft) === JSON.stringify(view.content)} onClick={() => save(draft)}>Save and finish</button>
       <button className="outline" disabled={busy} onClick={cancel}>Cancel</button>
     </div>
+    {draft.kind === "resume" && <section><h3>Preview</h3><Preview view={view} lines={livePreview(view, draft)} /></section>}
   </section>;
 }
 

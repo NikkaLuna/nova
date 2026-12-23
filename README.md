@@ -101,7 +101,7 @@ Nova writes a tailored version of your own Word résumé from your master invent
 
 Cover letters are full letters: an opening tied to the role, your most relevant examples in connected paragraphs, a closing and your name. If a document ever can't be saved as a Word file, the screen shows the reason and a **Try again** button, and the Documents list shows **Finish and download** for anything not yet saved.
 
-On the preview, **Edit** lets you change any wording. Nova rechecks it and updates the Word file when you save. **Regenerate** starts again from your inventory. **Evidence and checks** shows where each line came from, the keyword report and the page check.
+On the preview, **Edit** lets you change any wording. Use **↑ Up** and **↓ Down** beside a bullet to reorder it within its section, and the preview below the editor updates at once. Nova keeps a section you have reordered exactly as you arranged it. If the résumé no longer fits two pages, Nova tells you rather than removing or moving your bullets. Nova rechecks your changes and updates the Word file when you save. **Regenerate** starts again from your inventory. **Evidence and checks** shows where each line came from, the keyword report and the page check.
 
 **First time only.** The first Generate click shows a short setup:
 - Choose your Word résumé template.
