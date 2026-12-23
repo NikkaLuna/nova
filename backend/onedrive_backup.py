@@ -36,6 +36,8 @@ STATUS = "onedrive_backup_status"
 UPLOADED = "onedrive_backup_uploaded"
 SCOPES = ["https://graph.microsoft.com/Files.ReadWrite.AppFolder"]
 DRIVE = "https://graph.microsoft.com/v1.0/me/drive"
+# App-folder access cannot read /me/drive, but it can read the same drive's quota by its ID.
+QUOTA = re.compile(r"^https://graph\.microsoft\.com/v1\.0/drives/[A-Za-z0-9!._-]{1,100}\?\$select=quota$")
 UPLOAD_LIMIT = 200_000_000          # Graph's single-request upload accepts up to 250 MB.
 RESERVE = 25_000_000                # Free space left untouched in the OneDrive.
 COPIES = 46                         # 30 daily + 4 weekly + 12 monthly, the most the rotation can keep.
@@ -130,7 +132,7 @@ class GraphDrive:
 
     def send(self, method, url, token=None, data=None, content_type=None, limit=UPLOAD_LIMIT + 1):
         parts = urlsplit(url)
-        if token is not None and (parts.scheme != "https" or not url.startswith(DRIVE)):
+        if token is not None and (parts.scheme != "https" or not (url.startswith(DRIVE) or QUOTA.fullmatch(url))):
             raise OneDriveError("Nova only calls Microsoft Graph for its OneDrive app folder.")
         if token is None and (parts.scheme != "https" or not parts.hostname
                               or not parts.hostname.casefold().endswith(DOWNLOAD_HOSTS)):
@@ -274,7 +276,13 @@ class OneDriveBackup:
             raise OneDriveError(f"OneDrive returned an unreadable answer while trying to {action}.") from error
 
     def quota(self, settings, token) -> dict:
-        data = self.json_of(*self.call(settings, token, "GET", f"{DRIVE}?$select=quota"), "read the storage quota")
+        root = self.json_of(*self.call(settings, token, "GET", f"{DRIVE}/special/approot?$select=parentReference"),
+                            "open Nova's app folder")
+        drive_id = str((root.get("parentReference") or {}).get("driveId") or "")
+        if not re.fullmatch(r"[A-Za-z0-9!._-]{1,100}", drive_id):
+            raise OneDriveError("OneDrive did not identify the drive that holds Nova's app folder.")
+        data = self.json_of(*self.call(settings, token, "GET", f"https://graph.microsoft.com/v1.0/drives/{drive_id}?$select=quota"),
+                            "read the storage quota")
         quota = data.get("quota") or {}
         if not isinstance(quota.get("remaining"), int):
             raise OneDriveError("OneDrive did not report the available storage, so nothing was copied.")

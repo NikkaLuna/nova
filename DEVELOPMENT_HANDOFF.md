@@ -8,6 +8,15 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-23 (afternoon, part 8) · Claude Code · OneDrive "denied access" on Save fixed
+
+- **Symptom.** OneDrive showed Connected, but saving with copying turned on failed with "OneDrive denied access".
+- **Cause.** The storage check read the quota from `GET /me/drive?$select=quota`. Graph refuses `/me/drive` with 403 under `Files.ReadWrite.AppFolder`. A read-only probe with the owner's cached sign-in confirmed it: `/me/drive` returned 403 accessDenied, while `special/approot` returned 200 (Apps/Nova exists) and its children returned 200. `GET /drives/{driveId}?$select=quota`, using the driveId from approot's `parentReference`, returned 200 with the quota: 5,369 MB total and 5,368 MB free.
+- **Not an Azure issue.** No Entra change is needed and no broader permission was added. The sign-in already carries the app-folder permission.
+- **Fix.** `quota()` reads approot's driveId, then that drive's quota. `GraphDrive.send` allows exactly that one `drives/{id}?$select=quota` URL. The fake Graph in `tests/test_onedrive_backup.py` now returns 403 for `/me/drive`, as the real service does.
+- **Tests.** pytest 283 passed, build passed, Edge 17 passed.
+- **Next.** The owner restarts Nova on 8765 (it still runs the earlier code), saves with copying on, then asks for the controlled copy and its checks.
+
 ## 2026-12-23 (afternoon, part 7) · Claude Code · Secondary backup to the Nova OneDrive
 
 - **Decision (owner).** The Windows OneDrive app syncs one personal account, and the owner's (which also holds this repo) is already connected. The owner chose direct upload through Graph to the Nova account's OneDrive app folder with `Files.ReadWrite.AppFolder`, a narrow exception to read-only Graph. AGENTS.md, CLAUDE.md, TESTING.md and ARCHITECTURE.md now record it.

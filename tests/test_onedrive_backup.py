@@ -54,10 +54,15 @@ class FakeDrive:
             name = unquote(urlsplit(url).path.rsplit("/", 1)[1])
             body = self.files[name]
             return 200, (b"x" + body[1:] if self.corrupt_downloads else body)
-        assert url.startswith(DRIVE) and token == "fixture-token"
-        if url == f"{DRIVE}?$select=quota":
+        assert token == "fixture-token"
+        if url.startswith(f"{DRIVE}?") or url == DRIVE:
+            return 403, b'{"error": {"code": "accessDenied"}}'      # As in Graph: app-folder access cannot read /me/drive.
+        if url == f"{DRIVE}/special/approot?$select=parentReference":
+            return 200, json.dumps({"parentReference": {"driveId": "fixture1d2e3f", "path": "/drive/root:/Apps"}}).encode()
+        if url == "https://graph.microsoft.com/v1.0/drives/fixture1d2e3f?$select=quota":
             return 200, json.dumps({"quota": {"total": 5_000_000_000, "used": 1, "remaining": self.remaining,
                                               "state": "normal"}}).encode()
+        assert url.startswith(DRIVE)
         if method == "DELETE":
             self.files.pop(unquote(url.rsplit("/", 1)[1]), None)
             return 204, b""
@@ -111,8 +116,12 @@ def test_permissions_stay_narrow_and_separate():
     files = outlook_graph.OutlookAuth(Path("x/nova.sqlite3"), name="onedrive", scopes=onedrive_backup.SCOPES)
     assert mail.path.name == "nova-outlook.dpapi" and files.path.name == "nova-onedrive.dpapi"
     assert mail.scopes == outlook_graph.SCOPES and files.scopes == onedrive_backup.SCOPES
-    with pytest.raises(OneDriveError, match="app folder"):
-        onedrive_backup.GraphDrive().send("GET", "https://graph.microsoft.com/v1.0/me/messages", "token")
+    for url in ("https://graph.microsoft.com/v1.0/me/messages", "https://graph.microsoft.com/v1.0/drives/abc",
+                "https://graph.microsoft.com/v1.0/drives/abc/root/children",
+                "https://graph.microsoft.com/v1.0/drives/abc?$select=quota&x=1"):
+        with pytest.raises(OneDriveError, match="app folder"):
+            onedrive_backup.GraphDrive().send("GET", url, "token")
+    assert onedrive_backup.QUOTA.fullmatch("https://graph.microsoft.com/v1.0/drives/abc123?$select=quota")
 
 
 def test_verified_backup_is_copied_checked_on_onedrive_and_never_duplicated(tmp_path):
