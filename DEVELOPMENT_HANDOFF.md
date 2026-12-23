@@ -8,6 +8,22 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-23 (morning, part 5) · Claude Code · Scheduled Outlook discovery verified (no code change)
+
+- **Task.** `\Nova\Nova Outlook` is Ready and enabled. It wakes every 5 minutes from a daily trigger, with StartWhenAvailable and IgnoreNew. It runs as the interactive signed-in user, limited, with `pythonw -m backend.runner outlook --scheduled`. The saved schedule is daily at 08:30 Central, and the dedicated mailbox is enabled.
+- **Today's 8:30 AM run.** This was the first automatic Outlook run: run 20, trigger `outlook_scheduled`, slot `outlook:2026-12-23T08:30:00-06:00`.
+  - Started 14:30:03Z, finished 14:30:07Z with status `complete`. The runner log records the same.
+  - Metrics: 0 emails, 0 listings, 0 duplicates, 0 added, 0 errors.
+  - The window started 10 minutes before the 7:36 AM manual check's checkpoint, and that manual run had already processed this morning's alert emails. So zero is expected and is not a fault.
+  - The complete status proves silent token refresh: `token()` only calls `acquire_token_silent`, and a failure would give `partial` with an auth error.
+  - The checkpoint and last-success timestamps advanced.
+  - Later 5-minute wake-ups return 0 as up to date and are not logged.
+- **Without the dashboard.** Nova on 8765 was not running during this check. The task is a separate process, and its 9:25 wake-up still returned 0.
+- **Credits.** Usage still has 56 rows, all earlier local `simulation-v1` evaluations. TheirStack still has 10 ledger rows and 290 remaining.
+- **Data source.** All figures were read from the verified 9:00 AM backup, opened read-only and immutable. The live database was not opened.
+- **Tests.** The focused Outlook, enrichment and geography tests passed: 77 passed. They cover catch-up once after a missed slot, already-processed emails, duplicate listings, and no TheirStack or board calls.
+- **Next.** The next scheduled run is 2026-12-24 at 8:30 AM Central.
+
 ## 2026-12-23 (morning, part 4) · Claude Code · Manual résumé bullet order
 
 - **Editor (`frontend/src/documents.tsx`).**

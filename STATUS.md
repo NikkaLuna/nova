@@ -1,5 +1,7 @@
 # Nova status
 
+**Automatic Outlook discovery (verified December 23).** On. Today's 8:30 AM scheduled check ran on its own and signed in silently. It found no new emails, because the 7:36 AM manual check had already read this morning's alerts. The next check is tomorrow at 8:30 AM Central.
+
 **Résumé bullet order (December 23).** In the résumé editor, **↑ Up** and **↓ Down** reorder bullets within each role or project, and a preview under the editor updates at once. A section you reorder keeps exactly your bullets and order through saving, reopening and the Word file. Nova's page fitting won't remove, add or move bullets there. If the résumé no longer fits two pages, it tells you instead. Add and Remove work as before. Checked in real Word on a copy of an existing résumé: still two pages with the same formatting and spacing.
 
 **Automatic backups (December 23).** On. The `Nova Backup` task makes a verified backup daily at 9:00 AM Central, without the dashboard, while you are signed in. A missed day is backed up once at the next sign-in. It keeps 30 daily, 4 weekly and 12 monthly scheduled copies and never deletes manual or upgrade backups. A controlled backup and an isolated restore test both passed. Backups are in `%LOCALAPPDATA%\Nova\backups`.
