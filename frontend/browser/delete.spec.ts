@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const description = "Build Python APIs. Fully remote anywhere in the United States. This is a permanent position.";
 

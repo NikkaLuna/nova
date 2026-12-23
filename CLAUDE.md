@@ -26,6 +26,6 @@ The document requirements in AGENTS.md and TESTING.md apply to every change that
 - Use the existing PowerShell scripts and `.venv`. The commands are:
   - Backend tests: `.\.venv\Scripts\python.exe -m pytest -q`
   - Frontend tests and the type-checked build: `npm.cmd test` and `npm.cmd run build`, run in `frontend`.
-  - Browser tests: `npm.cmd run test:browser`. It starts Nova on port 8876 with a temporary database.
+  - Browser tests: `npm.cmd run test:browser`. It starts Nova on port 8876 with a temporary database, and every test gets a fresh database through `frontend/browser/fixtures.ts`, so tests must import from there and create their own data.
 - The owner may have Nova running on port 8765 with real data. Do not stop it, restore into it, or point tests at `%LOCALAPPDATA%\Nova`.
 - Do not commit or push until the owner approves. Before ending work, update DEVELOPMENT_HANDOFF.md and STATUS.md so Codex can continue without this conversation.

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("Outlook has its own disabled-by-default settings and saves a custom schedule", async ({ page }) => {
   await page.goto("/#settings");

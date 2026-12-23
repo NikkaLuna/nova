@@ -17,6 +17,12 @@ Use pytest, frontend tests and a browser smoke test. Record operating system, co
 
 Use table-driven fixtures for screening and scoring and a temporary SQLite database for persistence, competing budget reservations and restores. Simulate providers and retrieval in regression tests. Keep browser smoke coverage focused on owner workflows. Run the existing Phase 1 suite when changing shared behavior.
 
+**Browser test isolation (permanent).**
+- Every Playwright test imports `test` and `expect` from `frontend/browser/fixtures.ts`. Its automatic fixture posts `/__test__/reset`. Only `tests/browser_app.py` answers that request: it shuts down the current Nova app and starts a new one on a new empty database in the suite's temporary folder.
+- Each test creates the data it needs, so no test may rely on another test's records or on file order.
+- The test server never sees the owner's credentials. It removes `THEIRSTACK_API_KEY` and `OPENAI_API_KEY`, and stubs the Windows user-environment key lookup.
+- After changing browser tests, run the suite normally and with `--repeat-each=2`, and run any changed test on its own.
+
 1. Remote Texas $125k Python role qualifies. Hybrid Austin and Texas-excluded remote roles fail. $109,999 ceiling fails. $110k passes the pay rule. $100–135k and unknown pay remain visible with uncertainty. Standard contract fails. Contract-to-hire stays flagged. Five years and finance alone never force exclusion. Incomplete URL supports paste. Save, dismiss, restore and restart preserve history.
 2. A fake metric, invented skill, fabricated quote, invalid or rejected fact ID, and hostile posting instructions cannot enter scoring or approved output. Reject malformed structured responses. Import an inventory and verify eligible existing and newly added jobs are evaluated without approving entries. Matches that rely on unreviewed entries are provisional. Assert reproducible scores, coverage and placement from the same fixtures, and zero model calls on confirmed exclusions. Assert that matching inputs reuse an evaluation, and material posting, inventory and version changes invalidate reuse. Test competing reservations at the Central day, month and 200-evaluation limits. A denied retry never reaches the provider. An uncertain timeout keeps its reservation across restart. Replaying reconciliation must not charge or release it twice.
 3. Confirm original file hash unchanged. Check fonts, mixed runs, color, bullets, spacing, page count and approval gate. Force overflow and a missing renderer. Never claim an unverified page count.
@@ -150,7 +156,6 @@ Phase 6 (tests/test_release.py, Dec 18, 2026):
   - the preview updating before saving;
   - Remove and Add after moving;
   - the saved, reloaded and downloaded DOCX order.
-  - It is named to run after `dashboard.spec.ts`, which expects an empty database.
 - Real Word: on a scratch copy of a verified backup, reorder one existing résumé without regenerating it. It must stay at exactly two pages with unchanged margins, paragraph formats and page-two whitespace, and the live database must stay unchanged.
 
 ## Production job data

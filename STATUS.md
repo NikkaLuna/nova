@@ -1,5 +1,7 @@
 # Nova status
 
+**Tests (December 23).** All suites pass: 271 backend, 21 frontend, the build, and 17 browser tests. The four older backend failures were outdated test setups. The browser failures came from tests sharing one database and from the test server seeing your real TheirStack key. Each browser test now gets its own fresh database and never sees your keys.
+
 **Automatic Outlook discovery (verified December 23).** On. Today's 8:30 AM scheduled check ran on its own and signed in silently. It found no new emails, because the 7:36 AM manual check had already read this morning's alerts. The next check is tomorrow at 8:30 AM Central.
 
 **Résumé bullet order (December 23).** In the résumé editor, **↑ Up** and **↓ Down** reorder bullets within each role or project, and a preview under the editor updates at once. A section you reorder keeps exactly your bullets and order through saving, reopening and the Word file. Nova's page fitting won't remove, add or move bullets there. If the résumé no longer fits two pages, it tells you instead. Add and Remove work as before. Checked in real Word on a copy of an existing résumé: still two pages with the same formatting and spacing.

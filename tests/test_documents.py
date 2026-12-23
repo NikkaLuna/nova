@@ -356,13 +356,21 @@ def test_backups_include_documents_and_restore_them(tmp_path):
     assert Documents(store, Budget(store)).export_file(view.id)[0] == path
 
 
+def legacy_decision(db, job_id, action, note):
+    """Record a decision the way the original schema stored it. Today's Store.decide also writes columns that
+    later migrations add (such as archived_at), so it cannot seed a database that has not been upgraded yet."""
+    db.execute("UPDATE jobs SET state = ? WHERE id = ?", ({"save": "saved", "dismiss": "dismissed"}[action], job_id))
+    db.execute("INSERT INTO decisions (job_id, action, recorded_at, note) VALUES (?, ?, ?, ?)",
+               (job_id, action, "2026-12-01T12:00:00+00:00", note))
+
+
 def test_v2_database_upgrades_after_verified_backup(tmp_path):
     path = tmp_path / "nova.sqlite3"
     store = Store(path)
     with store.connect(write=True) as db:
         store.initialize_phase_one(db)
         install_phase_two(db)
-    store.decide("sample-1", "save", "Kept")
+        legacy_decision(db, "sample-1", "save", "Kept")
     store.initialize()
     (copy,) = list_backups(path)
     assert copy.reason == "pre-migration-v2" and copy.schema_version == 2
@@ -381,7 +389,7 @@ def test_v3_database_upgrades_to_discovery_schema_after_verified_backup(tmp_path
         store.initialize_phase_one(db)
         install_phase_two(db)
         install_phase_three(db)
-    store.decide("sample-1", "dismiss", "Not now")
+        legacy_decision(db, "sample-1", "dismiss", "Not now")
     store.initialize()
     (copy,) = list_backups(path)
     assert copy.reason == "pre-migration-v3" and copy.schema_version == 3

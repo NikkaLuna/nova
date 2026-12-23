@@ -15,6 +15,7 @@ from backend.inventory import Fact, FactSource, Inventory, Review
 from backend.main import create_app
 from backend.screening import JobInput
 from backend.store import Store
+from tests.test_documents import legacy_decision
 
 
 def new_store(path):
@@ -51,8 +52,8 @@ def test_migration_preserves_saved_state_and_copies_v1_database(tmp_path):
     store = Store(path)
     with store.connect(write=True) as db:
         store.initialize_phase_one(db)
-    store.decide("sample-1", "save", "Prior decision")
-    store.decide("sample-2", "dismiss", "Prior dismissal")
+        legacy_decision(db, "sample-1", "save", "Prior decision")
+        legacy_decision(db, "sample-2", "dismiss", "Prior dismissal")
     store.set_preferences({"first_name": "Taylor"})
     store.initialize()
     jobs, settings = store.dashboard()

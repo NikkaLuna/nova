@@ -1,9 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-// Named to run after dashboard.spec.ts, whose first tests expect an empty database. It sets up documents itself if needed.
 const root = resolve(import.meta.dirname, "..", "..");
 const python = resolve(root, ".venv", "Scripts", "python.exe");
 const fixture = (code: string, ...args: string[]) => execFileSync(python, ["-c", code, ...args], { cwd: root, maxBuffer: 20_000_000 });

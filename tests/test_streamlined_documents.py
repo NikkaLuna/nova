@@ -469,9 +469,11 @@ def test_word_trial_keeps_trying_page_two_candidates_and_shorter_wording(tmp_pat
                              for key, text in texts])
     monkeypatch.setattr("backend.tailoring.lexical_scores", lambda *args: {"C-1": 100, "C-3": 100})
     rankings = dict(zip((key for key, _ in texts), [9, 8, 7, 6]))
-    monkeypatch.setattr("backend.tailoring.fact_scores", lambda *args: ({
-        "H-1": 10, "H-2": 10, "H-3": 10, "C-1": 10, "C-3": 10, "P-1": 10, "P-2": 10,
-    } | rankings))
+    # fact_scores is a complete table: draft_resume also ranks with it. Facts not listed are not relevant here.
+    monkeypatch.setattr("backend.tailoring.fact_scores", lambda job, facts, *args: (
+        {fact.source.id: 0 for fact in facts} | {
+            "H-1": 10, "H-2": 10, "H-3": 10, "C-1": 10, "C-3": 10, "P-1": 10, "P-2": 10,
+        } | rankings))
     view = docs.generate(job.id, "resume")
     added = {line["fact_ids"][0]: line["text"] for line in bullets_of(view)
              if "remaining space" in line["rationale"]}

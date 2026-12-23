@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("saved job opens interview prep and a mock answer stays hidden until submitted", async ({ page, request }) => {
   const result = await request.post("/api/jobs", { data: {

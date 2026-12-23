@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("dashboard matches the reference structure and respects reduced motion", async ({ page }, info) => {
   const errors: string[] = [];
@@ -356,10 +356,20 @@ test("track an application from the job dialog, follow up, prepare and ask Nova"
   expect(jobId).toBeTruthy();
 });
 
-test("analytics shows rates with their counts, a table view and editable baselines", async ({ page }, info) => {
+test("analytics shows rates with their counts, a table view and editable baselines", async ({ page, request }, info) => {
+  // Its own data: one posting with pay and one submitted application.
+  const job = await (await request.post("/api/jobs", { data: {
+    title: "Analytics Fixture Engineer", company: "Fixture Analytics Co", url: "https://example.invalid/analytics",
+    description: "Build Python APIs.", workplace: "remote", texas: "allowed",
+    employment: "permanent", salary_min: 12000000, salary_max: 14000000,
+  } })).json();
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  expect((await request.post(`/api/jobs/${job.id}/application`, { data: { stage: "applied", occurred_on: today, note: "" } })).ok()).toBe(true);
   await page.goto("/#analytics");
   await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible();
-  await expect(page.locator(".stat").filter({ hasText: "Submitted" })).toBeVisible();
+  const submitted = page.locator(".stat").filter({ has: page.getByText("Submitted", { exact: true }) });
+  await expect(submitted).toBeVisible();
+  await expect(submitted.locator("strong")).toHaveText("1");
   await expect(page.getByText("Pay not posted")).toBeVisible();
   const salary = page.locator(".chart").filter({ hasText: "Posted salary" });
   await salary.getByRole("button", { name: "Show table" }).click();

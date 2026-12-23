@@ -8,6 +8,40 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-23 (late morning, part 6) · Claude Code · Older test failures fixed; browser tests isolated
+
+All four backend failures and all three browser failures are explained and fixed. No application code changed.
+
+- **Three migration tests** (v1, v2 and v3 upgrade tests in `test_documents.py` and `test_matching_phase_two.py`): outdated test setup.
+  - They seeded an old-schema database with today's `Store.decide()`, which since `d79cd42` also writes `archived_at`, a column added by a later migration.
+  - The app always migrates first (`main.py` lifespan and `runner.py` call `initialize()`), so this was not an app defect.
+  - `tests/test_documents.py:legacy_decision` now writes the decision the way the original schema stored it. Every assertion is unchanged.
+- **`test_word_trial_keeps_trying_page_two_candidates_and_shorter_wording`**: the test's stand-in was out of date.
+  - Its `fact_scores` mock was a partial table. Since `65003bd`, `draft_resume` also ranks with `fact_scores` and indexes it directly, so it hit `KeyError: 'H-4'`. It had failed since that commit, which I checked in a temporary worktree at `ac818f8` and `ac818f8~1`.
+  - The real function scores every fact, so the mock now returns 0 for facts it does not list, the same value `use_space` already assumed through `score.get(id, 0)`.
+  - All assertions are unchanged and pass: Z-2, Z-3 and Z-4 added, the shorter wording, 51 pt, two pages and the export.
+- **Dashboard "Run now explains missing sources"**: an environment and isolation problem.
+  - The Playwright server read the owner's real TheirStack key, because `theirstack.api_key()` reads the Windows user environment from the registry. The test correctly expects a fresh install to have no key.
+  - `tests/browser_app.py` now removes `THEIRSTACK_API_KEY` and `OPENAI_API_KEY` and stubs `windows_user_key`. This also guarantees browser tests can never use paid credits.
+- **Discovery schedule test**: outdated label. `70a3acb` renamed the intake-timer control to "Maximum time an unsaved discovery stays in Nova", which matches the documented first-seen limit. The test now uses that label; the selected value and the checks are unchanged.
+- **Interview test, and the shared-state dependency.**
+  - All tests shared one database for the whole run. The interview test then found several "Interview Prep" links, the dashboard tests needed to run first, and the analytics test relied on the tracking test's application.
+  - `tests/browser_app.py` wraps Nova in `FreshNova`. `POST /__test__/reset`, which only this test server answers, shuts the current app down through its lifespan and starts a new `create_app()` on `run-N/test.sqlite3` in the suite's temporary folder.
+  - `frontend/browser/fixtures.ts` makes that reset an automatic fixture, and all specs import `test` from it.
+  - The analytics test now creates its own salaried job and submitted application, and checks the Submitted tile shows exactly 1. Previously its loose locator matched four tiles on an empty database.
+  - `resume-bullet-order.spec.ts` no longer depends on running after the dashboard tests.
+- **Results.**
+
+  | Suite | Before | After |
+  |---|---|---|
+  | pytest | 267 passed, 4 failed | 271 passed |
+  | Vitest | 21 passed | 21 passed |
+  | Build | passed | passed |
+  | Edge | 14 passed, 3 failed | 17 passed |
+
+  - The Edge suite also passes with `--repeat-each=2` (34 of 34), and every test passes alone in reverse file order (17 of 17).
+- **Next.** No known failing tests remain.
+
 ## 2026-12-23 (morning, part 5) · Claude Code · Scheduled Outlook discovery verified (no code change)
 
 - **Task.** `\Nova\Nova Outlook` is Ready and enabled. It wakes every 5 minutes from a daily trigger, with StartWhenAvailable and IgnoreNew. It runs as the interactive signed-in user, limited, with `pythonw -m backend.runner outlook --scheduled`. The saved schedule is daily at 08:30 Central, and the dedicated mailbox is enabled.
@@ -49,7 +83,7 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
   | Build | passed | passed |
   | Edge | 13 passed, 3 failed | 14 passed, the same 3 failed |
 
-  - New: `tests/test_bullet_order.py` (5 tests), two Vitest cases, and `frontend/browser/resume-bullet-order.spec.ts`. The spec is named to run after `dashboard.spec.ts`; run first, it broke five dashboard tests that expect an empty database.
+  - New: `tests/test_bullet_order.py` (5 tests), two Vitest cases, and `frontend/browser/resume-bullet-order.spec.ts`. (Part 6 replaced the file-order workaround with a fresh database per test.)
   - Temporarily disabling either fitter guard fails 2 of the new tests.
 - **Real Word.** Ran on a scratch copy of the verified 9:00 AM backup `nova-backup-20261223T150001251623Z-scheduled-f81297fe`, using the existing Thatch "Software Engineer: Backend" résumé, revision 3, without regenerating it.
   - Before: 2 pages, 48 pt bottom whitespace, 31 pt on page one.
