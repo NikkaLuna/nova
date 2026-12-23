@@ -226,7 +226,8 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
     const payload = await response.json().catch(() => ({}));
     const detail = payload.detail;
     const message = Array.isArray(detail) ? detail.map(item => item.msg).join(" ") : detail;
-    throw new Error(message || "Nova could not reach the local service.");
+    // The status lets callers tell a request for confirmation (428) from a failure.
+    throw Object.assign(new Error(message || "Nova could not reach the local service."), { status: response.status });
   }
   return response.json();
 }

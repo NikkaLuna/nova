@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from .budget import CENTRAL
 from .discovery import Discovery, iso, parsed, run_lock
 from .discovery_schedule import DiscoverySchedule
+from . import enrichment
 from .discovery_summary import RunSummary, strong_matches
 from .outlook_alerts import parse_alert
 from .outlook_graph import GraphInbox, OutlookAuth, OutlookAuthError, OutlookError
@@ -77,12 +78,13 @@ def identity(raw):
 
 
 class OutlookDiscovery:
-    def __init__(self, store, auth=None, inbox=None):
+    def __init__(self, store, auth=None, inbox=None, discovery=None):
         self.store = store
         self.auth = auth or OutlookAuth(store.path)
         self.inbox = inbox or GraphInbox(self.auth)
-        # The default Matching adapter is local. This source never calls posting extraction or web search.
-        self.discovery = Discovery(store)
+        # The default Matching adapter is local. Posting extraction reads only public postings and employer
+        # boards to fill in bare alert listings (enrichment.py); this source never uses web search or TheirStack.
+        self.discovery = discovery or Discovery(store)
 
     def settings(self):
         with self.store.connect() as db:
@@ -208,7 +210,8 @@ class OutlookDiscovery:
             summary = RunSummary()
             metrics = dict(emails_checked=0, alerts_identified=0, listings_extracted=0, links_ignored=0,
                            duplicates_skipped=0, outdated_skipped=0, jobs_needing_review=0, emails_already_processed=0,
-                           errors=0)
+                           errors=0, listings_enriched=0)
+            session = enrichment.Session()
             stats = {}
             jobs = {}
             added = 0
@@ -237,6 +240,10 @@ class OutlookDiscovery:
                             continue
                         counts = summary.source(finding.provider)
                         old_duplicate = counts.duplicates + counts.outdated_duplicates
+                        # A new bare listing takes the public posting's details before screening and scoring.
+                        if finding.draft and not finding.draft.description and not self.store.duplicate(
+                                finding.url, draft=finding.draft):
+                            finding = enrichment.enrich(self.discovery, session, finding, now)
                         job, new = self.discovery.record(run_id, finding, now=now, summary=summary)
                         self.mark(mailbox, "listing", listed)
                         duplicate = counts.duplicates + counts.outdated_duplicates > old_duplicate
@@ -255,6 +262,11 @@ class OutlookDiscovery:
                 if isinstance(error, OutlookAuthError):
                     auth_error = str(error)
             metrics["links_ignored"] = stats.get("links_ignored", 0)
+            # Earlier alert jobs still without a description are retried, at most once a day each.
+            for job_id in enrichment.backfill(self.discovery, session, now):
+                with self.store.connect() as db:
+                    jobs[job_id] = self.store.get(db, job_id)
+            metrics["listings_enriched"] = session.enriched
             self.discovery.cleanup(now=cleanup_at)
             if jobs:
                 with self.store.connect() as db:

@@ -72,15 +72,15 @@ function Sidebar({ page, setMode, busy, discovery }: {
   </aside>;
 }
 
-function JobCard({ job, open, featured = false, showStatus = false }: {
-  job: Job; open: () => void; featured?: boolean; showStatus?: boolean;
+function JobCard({ job, open, featured = false, showStatus = false, remove }: {
+  job: Job; open: () => void; featured?: boolean; showStatus?: boolean; remove?: () => void;
 }) {
   const score = job.evaluation ? job.evaluation.score : job.score;
   const scoreLabel = job.evaluation ? "Evidence-based simulated evaluation" : "Synthetic fixture score";
   return <article className={`card job-card${featured ? " featured" : ""}`}>
     <div className="job-heading">
       <div>
-        <h3><button onClick={open}>{job.title || "Untitled posting"}</button></h3>
+        <h3><button id={`job-title-${job.id}`} onClick={open}>{job.title || "Untitled posting"}</button></h3>
         <p className="job-meta">{job.company || "Company unknown"} <span>•</span> <span className="capitalize">{job.workplace}</span> <span>•</span> {salary(job)}</p>
       </div>
       {score !== null && <span className="badge score" title={scoreLabel}
@@ -89,8 +89,10 @@ function JobCard({ job, open, featured = false, showStatus = false }: {
     {showStatus && <p className="list-status"><span>{status(job)}</span>
       {job.state === "saved" && <span> · Saved</span>}{job.application && <span> · {job.application.label}</span>} · {job.synthetic ? "Sample job" : job.freshness ? "Discovered" : "Manual entry"}
       {job.freshness && <span className={`freshness ${job.freshness.status}`}> · {freshnessLabel(job)}</span>}</p>}
-    {job.state === "saved" && !job.synthetic && <div className="job-actions">
-      <a className="outline" href={`#interview-prep/${encodeURIComponent(job.id)}`}>Interview Prep</a>
+    {((job.state === "saved" && !job.synthetic) || remove) && <div className="job-actions">
+      {job.state === "saved" && !job.synthetic &&
+        <a className="outline" href={`#interview-prep/${encodeURIComponent(job.id)}`}>Interview Prep</a>}
+      {remove && <button className="outline" onClick={remove} aria-describedby={`job-title-${job.id}`}>Delete</button>}
     </div>}
     {featured && <>
       {job.rationale && <p className="rationale">{job.rationale}</p>}
@@ -152,9 +154,9 @@ function Home({ data, add, open, showRecommended, discovery, runNow, busy, track
   </>;
 }
 
-function Listings({ jobs, saved, filter, setFilter, add, open }: {
+function Listings({ jobs, saved, filter, setFilter, add, open, remove }: {
   jobs: Job[]; saved: boolean; filter: Filter; setFilter: (filter: Filter) => void;
-  add: () => void; open: (job: Job) => void;
+  add: () => void; open: (job: Job) => void; remove?: (job: Job) => void;
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("match");
@@ -186,7 +188,8 @@ function Listings({ jobs, saved, filter, setFilter, add, open }: {
     </div>
     <p className="result-count" role="status">{results.length} {results.length === 1 ? "job" : "jobs"}{hidden > 0 && ` · ${hidden} excluded hidden`}{held > 0 && ` · ${held} awaiting work-location check (Status filter)`}</p>
     <div className="job-stack">
-      {results.map(job => <JobCard key={job.id} job={job} open={() => open(job)} showStatus />)}
+      {results.map(job => <JobCard key={job.id} job={job} open={() => open(job)} showStatus
+        remove={remove && (() => remove(job))} />)}
       {!results.length && <div className="card empty">
         {hidden > 0 ? <p>Only excluded jobs match. Turn on Show excluded jobs to see them.</p>
           : held > 0 ? <p>Only jobs awaiting a work-location check match. Choose Work location unverified to see them.</p> : query || (!saved && filter !== "all")
@@ -243,6 +246,7 @@ function App() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [deleted, setDeleted] = useState<Job>();
   const selected = data?.jobs.find(job => job.id === selection);
 
   async function refresh() {
@@ -302,6 +306,31 @@ function App() {
     jobs: [job, ...previous.jobs.filter(existing => existing.id !== job.id)],
   }));
   const open = (job: Job) => { setError(""); setSelection(job.id); };
+  // Quick Delete archives the job: it leaves every list at once, stays recognized by later discovery runs and
+  // keeps its documents and history. A job with saved status or your work asks first. Undo is offered briefly.
+  const remove = (job: Job) => mutate(async () => {
+    const send = (confirm: boolean) => api<Job>(`/jobs/${job.id}/decisions`, "POST", { action: "delete", confirm });
+    try {
+      await send(false);
+    } catch (failure) {
+      if ((failure as { status?: number }).status !== 428) throw failure;
+      if (!window.confirm(`Delete “${job.title || "Untitled posting"}”? ${(failure as Error).message}`)) return;
+      await send(true);
+    }
+    setData(previous => previous && { ...previous, jobs: previous.jobs.filter(existing => existing.id !== job.id) });
+    setDeleted(job);
+  });
+  const undoDelete = (job: Job) => mutate(async () => {
+    setDeleted(undefined);
+    await api<Job>(`/jobs/${job.id}/decisions`, "POST", { action: "undelete" });
+    await refresh();
+    setNotice("Job restored.");
+  });
+  useEffect(() => {
+    if (!deleted) return;
+    const timer = window.setTimeout(() => setDeleted(undefined), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [deleted]);
   const add = () => { setError(""); setForm("add"); };
   const close = () => {
     if (!busy) { setSelection(undefined); setForm(undefined); setError(""); }
@@ -346,6 +375,8 @@ function App() {
         {!selected && !form && error && <div className="error" role="alert">{error}
           {!data && <button className="outline" onClick={() => void load()}>Retry</button>}</div>}
         {notice && !selected && !form && <p className="notice" role="status">{notice}</p>}
+        {deleted && !selected && !form && <p className="notice" role="status">Deleted “{deleted.title || "Untitled posting"}”.{" "}
+          <button className="text-button underlined" disabled={busy} onClick={() => void undoDelete(deleted)}>Undo</button></p>}
         {loading && !data && <p className="loading" role="status">Loading Nova…</p>}
         {data && page === "home" && <Home data={data} add={add} open={open} showRecommended={showRecommended}
           discovery={discovery} runNow={() => void runNow()} busy={busy} tracking={tracking} trackingChanged={refresh} />}
@@ -356,7 +387,8 @@ function App() {
         {data && page === "analytics" && <AnalyticsPage />}
         {data && (page === "opportunities" || page === "saved") && <Listings key={page}
           jobs={page === "saved" ? data.jobs.filter(job => job.state === "saved") : data.jobs}
-          saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open} />}
+          saved={page === "saved"} filter={filter} setFilter={setFilter} add={add} open={open}
+          remove={page === "opportunities" ? job => void remove(job) : undefined} />}
         {data && page === "settings" && <Settings data={data} change={next => void preferences(next)} busy={busy}
           discovery={discovery} discoveryChanged={async () => { await Promise.all([refreshDiscovery(), refresh()]); }} refresh={refresh} />}
         {data && page === "experience" && <Experience changed={refresh} />}

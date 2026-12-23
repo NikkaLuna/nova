@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, field_validator
 
-VERSION = 1  # Bump when these rules change, so stored jobs are reassessed once.
+VERSION = 2  # Bump when these rules change, so stored jobs are reassessed once.
 
 STATES = {
     "Alabama": "AL", "Alaska": "AK", "Arizona": "AZ", "Arkansas": "AR", "California": "CA", "Colorado": "CO",
@@ -271,7 +271,14 @@ def assess(title: str, location: str, description: str, texas: str = "unknown",
     if "away" in metadata and "home" not in metadata:
         return Assessment("excluded", OUTSIDE, f"Location: {location}")
     if "home" in metadata:
-        return Assessment("eligible")
+        # A bare listing (an email alert whose posting could not be read) has only a location label. It cannot
+        # show a foreign restriction or a state exclusion, so it is confirmed only when it is in the state itself.
+        in_region = place.region and any(rules.region_name.search(part) for part in entries)
+        if description.strip() or in_region:
+            return Assessment("eligible")
+        return Assessment("verify", CONFIRM, f"Only the listing's location label is known ({location}). The public "
+                          f"posting could not be read to confirm the job is open to {place.region or place.country} "
+                          "residents.")
     if "worldwide" in metadata or WORLDWIDE.search(f"{title}\n{description}"):
         return Assessment("verify", CONFIRM,
                           f"Worldwide remote. The posting does not confirm employment from the {place.country}.")

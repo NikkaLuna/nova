@@ -59,6 +59,10 @@ class Job(JobInput):
     archived_at: str | None = None
 
 
+class ConfirmationRequired(ValueError):
+    """Deleting this job would hide work the owner attached to it. Nothing changed."""
+
+
 class Store:
     seed_test_jobs = False
 
@@ -216,6 +220,11 @@ class Store:
         with self.connect(write=True) as db:
             place = geography.load(db)
             done = db.execute("SELECT value FROM settings WHERE key = 'geography_reviewed'").fetchone()
+            stored_version, _, stored_place = (done[0] if done else "0|").partition("|")
+            current_version, _, current_place = place.key.partition("|")
+            # One-way: a Nova process running older rules never overwrites a newer review of the same setting.
+            if stored_place == current_place and stored_version.isdigit() and int(stored_version) > int(current_version):
+                return None
             everything = not done or done[0] != place.key
             rows = db.execute("SELECT * FROM jobs WHERE merged_into IS NULL AND synthetic = 0" + (
                 "" if everything else " AND json_extract(screening, '$.geography') IS NULL")).fetchall()
@@ -362,9 +371,51 @@ class Store:
         # Keep both original snapshots and any colliding documents or applications, with their original IDs.
         db.execute("UPDATE jobs SET merged_into = ? WHERE id = ? OR merged_into = ?", (keep, old, old))
 
-    def decide(self, job_id: str, action: str, note: str) -> Job:
+    @staticmethod
+    def attachments(db, job_id: str) -> list[str]:
+        """Owner work that makes a deletion need confirmation. All of it stays stored after deletion."""
+        found = []
+        if db.execute("SELECT 1 FROM jobs WHERE id = ? AND state = 'saved'", (job_id,)).fetchone():
+            found.append("saved status")
+        if db.execute("SELECT 1 FROM decisions WHERE job_id = ? AND trim(note) != ''", (job_id,)).fetchone():
+            found.append("notes")
+        if count := db.execute("SELECT COUNT(*) FROM documents WHERE job_id = ?", (job_id,)).fetchone()[0]:
+            found.append(f"{count} generated document{'s' if count > 1 else ''}")
+        if db.execute("SELECT 1 FROM interview_workspaces WHERE job_id = ?", (job_id,)).fetchone():
+            found.append("interview preparation")
+        if db.execute("SELECT 1 FROM applications WHERE job_id = ?", (job_id,)).fetchone():
+            found.append("application history")
+        return found
+
+    def delete(self, db, job: Job, confirm: bool) -> Job:
+        """Quick Delete reuses archival: the job leaves every list at once, its identity keeps it from being
+        rediscovered, and analytics, discovery statistics, documents and application history are kept."""
+        if job.archived_at:
+            return job
+        attached = self.attachments(db, job.id)
+        if attached and not confirm:
+            listed = ", ".join(attached[:-1]) + (" and " if len(attached) > 1 else "") + attached[-1]
+            raise ConfirmationRequired(f"This job has {listed}. Deleting it removes the job from your lists. "
+                                       "Those records stay stored and Undo brings the job back.")
+        db.execute("UPDATE jobs SET archived_at = ? WHERE id = ?", (timestamp(), job.id))
+        self.record(db, job.id, "delete", "")
+        return self.get(db, job.id)
+
+    def undelete(self, db, job: Job) -> Job:
+        last = db.execute("SELECT action FROM decisions WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job.id,)).fetchone()
+        if not job.archived_at or not last or last[0] != "delete":
+            raise ValueError("Only a deleted job can be brought back with Undo.")
+        db.execute("UPDATE jobs SET archived_at = NULL WHERE id = ?", (job.id,))
+        self.record(db, job.id, "undelete", "")
+        return self.get(db, job.id)
+
+    def decide(self, job_id: str, action: str, note: str, *, confirm: bool = False) -> Job:
         with self.connect(write=True) as db:
             job = self.get(db, job_id)
+            if action == "delete":
+                return self.delete(db, job, confirm)
+            if action == "undelete":
+                return self.undelete(db, job)
             if action == "restore":
                 if job.state != "dismissed" and (job.screening.status != "exclude" or job.restored):
                     return job

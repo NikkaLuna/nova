@@ -69,6 +69,16 @@ def test_remote_with_unknown_country_is_held_for_verification(location):
     assert found.status == "verify" and found.rule == geography.CONFIRM
 
 
+def test_bare_alert_listing_with_only_a_location_label_is_held_unless_in_texas():
+    # An email alert whose public posting could not be read: its label cannot show restrictions or exclusions.
+    held = check("AI/ML Engineer - Remote", "United States", "")
+    assert held.status == "verify" and "location label" in held.excerpt
+    assert check("Forward Deployed Engineer", "Austin, Texas, United States", "").status == "eligible"
+    assert check("Engineer", "Houston, TX", "").status == "eligible"
+    assert check("Engineer (US Remote)", "", "").status == "eligible"     # Stated in the title itself.
+    assert check("Engineer", "Toronto, Ontario, Canada", "").status == "excluded"
+
+
 def test_explicit_foreign_restriction_overrides_conflicting_us_location_metadata():
     # TheirStack geocoded Akamai's "Poland Remote" postings as Poland, Maine, United States.
     assert check("Software Development Engineer in Test II - Poland Remote", "Poland, Maine, United States",
@@ -81,8 +91,8 @@ def test_explicit_foreign_restriction_overrides_conflicting_us_location_metadata
     ("Engineer - New Mexico Remote", "", "", "eligible"),           # A US state, not Mexico.
     ("Engineer", "Indianapolis, IN", "Remote", "eligible"),         # Indiana, not India.
     ("Engineer", "Remote", "Open to candidates based in Canada or the US.", "eligible"),
-    ("Engineer", "Remote - North America", "", "eligible"),
-    ("Engineer", "Remote, Canada; Remote, United States", "", "eligible"),
+    ("Engineer", "Remote - North America", "Build Python services.", "eligible"),
+    ("Engineer", "Remote, Canada; Remote, United States", "Build Python services.", "eligible"),
     ("Engineer", "Remote, Poland; Remote, United Kingdom", "", "excluded"),
     ("Engineer", "Bangalore, India", "", "excluded"),
     ("Engineer", "Remote", "**Location:** USA", "eligible"),          # Markdown emphasis is ignored.
@@ -96,7 +106,7 @@ def test_place_names_are_read_as_locations_only_in_context(title, location, desc
 
 def test_geographic_preferences_are_configurable():
     canada = geography.Place(country="Canada", region="")
-    assert check(location="Remote - Canada", place=canada).status == "eligible"
+    assert check(location="Remote - Canada", description="Build services.", place=canada).status == "eligible"
     assert check(location="Remote - United States", place=canada).status == "excluded"
     florida = geography.Place(region="Florida")
     assert check(location="Remote, US", description="Remote in the US, except Texas.", place=florida).status == "eligible"
@@ -245,6 +255,13 @@ def test_existing_records_are_reviewed_once_and_protected_records_are_kept_and_f
     assert json.loads(rows["unknown"]["screening"])["geography"] == "verify" and not rows["unknown"]["archived_at"]
     # Already reviewed under these rules and settings: nothing to do until either changes.
     assert store.review_geography(now=NOW) is None
+    # A review by newer rules is never undone by a Nova process still running older ones.
+    with store.connect(write=True) as db:
+        db.execute("UPDATE settings SET value = ? WHERE key = 'geography_reviewed'",
+                   (f"{geography.VERSION + 1}|United States|Texas",))
+    assert store.review_geography(now=NOW) is None
+    with store.connect(write=True) as db:
+        db.execute("UPDATE settings SET value = ? WHERE key = 'geography_reviewed'", (geography.Place().key,))
     # A job stored without an assessment, such as by an older Nova process still running, is picked up alone.
     with store.connect(write=True) as db:
         stored(store, db, "late", draft("Engineer - Canada Remote", url="https://jobs.example.com/5"), screening=legacy)

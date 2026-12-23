@@ -39,7 +39,7 @@ from .profile import Edit as ProfileEdit, NewItem, ProfileItem, Review as Profil
 from .public_fetch import RetrievalError, https_parts
 from .roles import RolePreferences, families
 from .screening import JobInput
-from .store import Job, Store, default_db
+from .store import ConfirmationRequired, Job, Store, default_db
 from .tracking import Details, EventCorrection, NewReminder, ReminderAction, StageChange, Tracking
 from .word_pages import Renderer, WordRenderer
 
@@ -69,8 +69,9 @@ class Dashboard(BaseModel):
 
 class Action(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
-    action: Literal["save", "dismiss", "restore"]
+    action: Literal["save", "dismiss", "restore", "delete", "undelete"]
     note: str = Field(default="", max_length=500)
+    confirm: bool = False   # Required to delete a job with saved status, notes, documents, prep or applications.
 
 
 class EvaluationResult(BaseModel):
@@ -123,7 +124,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     postings = extractor or PostingExtractor()
     optional_ai = OptionalExtraction(matching.budget)
     discovery = Discovery(store, matching, postings, web, theirstack)
-    outlook = OutlookDiscovery(store, outlook_auth, outlook_inbox)
+    outlook = OutlookDiscovery(store, outlook_auth, outlook_inbox, discovery)
     documents = Documents(store, matching.budget, renderer=renderer or WordRenderer(), drafter=drafter,
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
     tracking = Tracking(store)
@@ -494,9 +495,11 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     @app.post("/api/jobs/{job_id}/decisions")
     def decide_job(job_id: str, action: Action) -> Job:
         try:
-            return store.decide(job_id, action.action, action.note)
+            return store.decide(job_id, action.action, action.note, confirm=action.confirm)
         except KeyError as error:
             raise HTTPException(404, "Job not found") from error
+        except ConfirmationRequired as error:
+            raise HTTPException(428, str(error)) from error
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
 
