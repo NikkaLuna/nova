@@ -140,6 +140,20 @@ Phase 6 (tests/test_release.py, Dec 18, 2026):
 - Quick Delete hides the job at once, Undo restores it, and rediscovery never re-adds it. Source rows, analytics records, documents and application history remain. Saved or worked-on jobs need confirmation (HTTP 428 from the API). Undo never revives a job archived for age or location. `frontend/browser/delete.spec.ts` checks the visible button, no dialog for an ordinary job, Undo and the confirmation for a saved job in Edge.
 - Tests never reach the internet: `tests/conftest.py` blocks real connections.
 
+## Permanent secondary backup gate
+
+- `tests/test_onedrive_backup.py` must keep passing against its in-memory Graph stand-in, with no network.
+- **Permissions.** Mail stays `Mail.Read` and OneDrive uses only `Files.ReadWrite.AppFolder`, each in its own cache file. The client refuses any Graph URL outside the drive endpoint.
+- **What is copied.** Only verified scheduled backups are copied, never manual backups. The zip holds only manifest-listed files, so a stray token file is excluded.
+- **Server check.** A copy counts only after it is downloaded back with a matching SHA-256. A mismatched copy is not counted and is replaced later.
+- **Failures.** A tampered backup is not copied. Insufficient storage blocks enabling and copying. Offline runs fail cleanly and recover on the next run, and so does a copy deleted from OneDrive by hand.
+- **Rotation.** It keeps at most 46 scheduled copies (30/4/12) and never touches manual zips or other files.
+- **Destination change.** A new folder or account receives every retained backup again.
+- **Fetch.** It rejects unsafe archive members, unpacks verified into an isolated folder, and supports a scratch restore while the live database checksum stays unchanged.
+- **Runner.** It logs a copy failure, keeps the local backup and exit code 0, recovers on the next run, and stays quiet with no network when idle.
+- **API.** Reading the status makes no network call, and changes need a local request.
+- **Live checks** (owner-approved, connected account only): one controlled copy; confirming the file on OneDrive through Graph and by download; a restore of the downloaded copy into a scratch folder; and an unchanged live database checksum.
+
 ## Permanent manual bullet order gate
 
 - `tests/test_bullet_order.py` must keep passing.

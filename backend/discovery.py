@@ -104,9 +104,9 @@ class Finding:
 
 
 @contextmanager
-def run_lock(store: Store):
+def run_lock(store: Store, name: str = "discovery"):
     # Tied to the open file handle, so a terminated runner never leaves a stale lock.
-    with open(store.path.with_suffix(".discovery.lock"), "a+b") as handle:
+    with open(store.path.with_suffix(f".{name}.lock"), "a+b") as handle:
         handle.seek(0)
         try:
             if os.name == "nt":

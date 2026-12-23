@@ -8,6 +8,27 @@ Shared log for whichever assistant works next (OpenAI Codex via AGENTS.md, Claud
 - Use the acceptance gate in TESTING.md for any change that can affect drafting, positioning or layout. Actual Word output controls sign-off. Missing validation or a regression leaves the work incomplete. Reuse the existing bounded fitting logic. The last passing Cohere review had 46 pt on each résumé page and a 357-word letter with a 72 pt bottom gap.
 - `tools/Test-WordOutput.ps1` verifies the Word page counts and visible gaps on exported review files. It passed the corrected Cohere pair and rejected the earlier 124 pt résumé gap and 235 pt letter gap. Four focused Python tests passed, including the new evidence-rich letter fixture. These checks reused existing Word files and required no generator or fitter changes.
 
+## 2026-12-23 (afternoon, part 7) · Claude Code · Secondary backup to the Nova OneDrive
+
+- **Decision (owner).** The Windows OneDrive app syncs one personal account, and the owner's (which also holds this repo) is already connected. The owner chose direct upload through Graph to the Nova account's OneDrive app folder with `Files.ReadWrite.AppFolder`, a narrow exception to read-only Graph. AGENTS.md, CLAUDE.md, TESTING.md and ARCHITECTURE.md now record it.
+- **Code.**
+  - `backend/onedrive_backup.py`:
+    - `OneDriveBackup` handles settings, status, configure (with a storage check), connect and disconnect, `sync` and `fetch`. `GraphDrive` is restricted to `/v1.0/me/drive` and OneDrive download hosts.
+    - Supporting functions: `archive` (manifest files only, verified first), `extract` (safe members, verified, no overwrite), `scheduled_name` and `created_from`.
+  - `OutlookAuth` takes `name` and `scopes`; the defaults are unchanged.
+  - `run_lock` takes a lock name; the default is unchanged.
+  - `runner backup` syncs after the local backup, logs a copy failure without changing the exit code, and stays quiet when idle. New runner commands are `onedrive-sync` and `onedrive-fetch NAME --to DIR`, which refuses the live data folder.
+  - API: `GET /api/backups/onedrive`, plus `PUT settings`, `POST connect`, `disconnect` and `sync`, all behind the local-request guard.
+  - Settings: a "Second copy in the Nova OneDrive" fieldset in Backups.
+  - `Register-NovaTasks.ps1`: the Nova Backup daily trigger now repeats hourly.
+- **Task.** Re-registered with `-BackupOnly -Approve`: daily 9:00 AM, repeating every hour (PT1H for P1D), plus sign-in. It is Ready, and Outlook and Discovery are untouched. With copies off, a repeat makes no network call and writes no log line.
+- **Tests.** No regressions against the 271/21/17 baseline:
+  - pytest: 283 passed (271 + 12 new in `tests/test_onedrive_backup.py`).
+  - Vitest: 22 passed (21 + 1).
+  - Build: passed.
+  - Edge: 17 passed. The backup test now also checks the OneDrive section's off state.
+- **Pending (needs the owner).** Connect OneDrive in Settings as nova.career.alerts@outlook.com and turn copying on, which runs the storage check. Then run the controlled copy and its checks: confirming the file through Graph and by download, a scratch restore of the downloaded copy, and an unchanged live checksum.
+
 ## 2026-12-23 (late morning, part 6) · Claude Code · Older test failures fixed; browser tests isolated
 
 All four backend failures and all three browser failures are explained and fixed. No application code changed.

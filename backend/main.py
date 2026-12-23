@@ -20,6 +20,7 @@ from . import geography
 from .analytics import Analytics, Baselines, Filters
 from .assistant import Assistant, Question
 from .backup import BackupError, BackupInfo, create_backup, list_backups, verify_backup
+from .onedrive_backup import OneDriveBackup, OneDriveError, OneDriveSettings
 from .budget import Balance, BudgetExceeded
 from .interview import GeneratePrep, InterviewWorkspace, MockAnswer, PrepNotes, Progress, SalaryPreferences
 from .discovery import Discovery, DiscoverySettings
@@ -117,7 +118,7 @@ def duplicate_error():
 
 def create_app(db_path: Path | None = None, extractor: PostingExtractor | None = None,
                renderer: Renderer | None = None, drafter=None, web=None, theirstack=None, interview_coach=None,
-               outlook_auth=None, outlook_inbox=None) -> FastAPI:
+               outlook_auth=None, outlook_inbox=None, onedrive_auth=None, onedrive_drive=None) -> FastAPI:
     store = Store(db_path or default_db())
     inventory = Inventory(store)
     matching = Matching(store)
@@ -128,6 +129,7 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
     documents = Documents(store, matching.budget, renderer=renderer or WordRenderer(), drafter=drafter,
                           on_trust=lambda: matching.evaluate_saved(store.dashboard()[0]))
     tracking = Tracking(store)
+    onedrive = OneDriveBackup(store, onedrive_auth, onedrive_drive)
     assistant = Assistant(store, matching, tracking)
     interview = InterviewWorkspace(store, matching, interview_coach)
     analytics = Analytics(store, matching, tracking, roles=lambda: families(discovery.settings()))
@@ -679,6 +681,34 @@ def create_app(db_path: Path | None = None, extractor: PostingExtractor | None =
             return create_backup(store.path, "manual")
         except BackupError as error:
             raise HTTPException(409, f"The backup was not created. {error}") from error
+
+    # Secondary copies in the Nova account's OneDrive app folder. Reading the status makes no network call.
+    def onedrive_call(action):
+        try:
+            return action()
+        except (OneDriveError, OutlookError) as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.get("/api/backups/onedrive")
+    def onedrive_overview():
+        return onedrive.overview()
+
+    @app.put("/api/backups/onedrive/settings", dependencies=[Depends(outlook_local_action)])
+    def onedrive_settings(settings: OneDriveSettings):
+        return onedrive_call(lambda: onedrive.configure(settings))
+
+    @app.post("/api/backups/onedrive/connect", dependencies=[Depends(outlook_local_action)])
+    def onedrive_connect():
+        return onedrive_call(onedrive.connect)
+
+    @app.post("/api/backups/onedrive/disconnect", dependencies=[Depends(outlook_local_action)])
+    def onedrive_disconnect():
+        return onedrive_call(onedrive.disconnect)
+
+    @app.post("/api/backups/onedrive/sync", dependencies=[Depends(outlook_local_action)])
+    def onedrive_sync():
+        result = onedrive.sync(manual=True)
+        return {**result, "overview": onedrive.overview()}
 
     @app.post("/api/backups/{name}/verify")
     def verify(name: str) -> BackupInfo:

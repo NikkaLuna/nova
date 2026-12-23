@@ -27,8 +27,12 @@ def installed():
 
 
 class OutlookAuth:
-    def __init__(self, db_path):
-        self.path = db_path.with_name(f"{db_path.stem}-outlook.dpapi")
+    """Delegated sign-in for the dedicated Nova Microsoft account. Each use keeps its own encrypted cache file and
+    permission set: the mailbox reader uses Mail.Read only, the OneDrive backup copy uses its app folder only."""
+
+    def __init__(self, db_path, *, name="outlook", scopes=SCOPES):
+        self.path = db_path.with_name(f"{db_path.stem}-{name}.dpapi")
+        self.scopes = list(scopes)
         self.lock = Lock()
         self.signing_in = False
         self.error = None
@@ -70,7 +74,7 @@ class OutlookAuth:
         try:
             cache = SerializableTokenCache()
             app = self.application(settings, cache)
-            result = app.acquire_token_interactive(scopes=SCOPES, login_hint=settings.mailbox,
+            result = app.acquire_token_interactive(scopes=self.scopes, login_hint=settings.mailbox,
                                                    prompt="select_account", timeout=180)
             usernames = {str(account.get("username") or "").casefold() for account in app.get_accounts()}
             if "access_token" not in result:
@@ -104,7 +108,7 @@ class OutlookAuth:
             cache = PersistedTokenCache(self.persistence())
             app = self.application(settings, cache)
             accounts = app.get_accounts(username=settings.mailbox)
-            result = app.acquire_token_silent(SCOPES, account=accounts[0], force_refresh=force_refresh) if accounts else None
+            result = app.acquire_token_silent(self.scopes, account=accounts[0], force_refresh=force_refresh) if accounts else None
             if result and result.get("access_token"):
                 return result["access_token"]
         except Exception as error:

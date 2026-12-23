@@ -202,6 +202,11 @@ test("create and verify a local backup from Settings without any restore control
   await panel.getByRole("button", { name: "Verify" }).first().click();
   await expect(panel.getByRole("status")).toContainText("Checksums, integrity and records match");
   await expect(page.getByRole("button", { name: /restore/i })).toHaveCount(0);
+  // The OneDrive copy is off until the owner connects the Nova account and turns it on; reading it calls nothing.
+  const onedrive = panel.getByRole("group", { name: "Second copy in the Nova OneDrive" });
+  await expect(onedrive.getByText("Off. Backups stay only on this computer.")).toBeVisible();
+  await expect(onedrive.getByText("Not connected")).toBeVisible();
+  await expect(onedrive.getByLabel("Copy each verified scheduled backup to OneDrive")).not.toBeChecked();
 });
 
 test("generate a finished résumé in one click after a one-time setup", async ({ page, request }) => {

@@ -1,5 +1,7 @@
 # Nova status
 
+**Second backup copy in OneDrive (December 23, waiting for you to connect).** Nova can upload each verified daily backup to the Nova account's OneDrive (Apps → Nova → Nova Backups). It checks each copy on OneDrive's servers and keeps 30 daily, 4 weekly and 12 monthly copies. It never touches your personal OneDrive. To start, open Settings → Backups → Connect OneDrive, sign in as nova.career.alerts@outlook.com and turn copying on.
+
 **Tests (December 23).** All suites pass: 271 backend, 21 frontend, the build, and 17 browser tests. The four older backend failures were outdated test setups. The browser failures came from tests sharing one database and from the test server seeing your real TheirStack key. Each browser test now gets its own fresh database and never sees your keys.
 
 **Automatic Outlook discovery (verified December 23).** On. Today's 8:30 AM scheduled check ran on its own and signed in silently. It found no new emails, because the 7:36 AM manual check had already read this morning's alerts. The next check is tomorrow at 8:30 AM Central.

@@ -11,6 +11,8 @@ param(
 #                    A missed main run catches up once when the PC is available. TheirStack credits follow Settings.
 #   Nova Backup    : 9:00 AM daily verified backup, keeping 30 daily, 4 weekly and 12 monthly scheduled copies.
 #                    A backup missed while the PC was off or signed out is made once at the next sign-in.
+#                    If OneDrive copies are on (Settings > Backups), each verified backup is then copied to the
+#                    Nova account's OneDrive app folder; an hourly repeat retries copies OneDrive missed.
 # Tasks run as you, only while you are signed in, with no stored password. The dashboard does not need to be open.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -85,6 +87,11 @@ $Principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" 
 $ScheduleCheck = New-ScheduledTaskTrigger -Daily -At '12:00AM'
 $ScheduleCheck.Repetition = (New-ScheduledTaskTrigger -Once -At '12:00AM' -RepetitionInterval (New-TimeSpan -Minutes 5) `
     -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
+# The backup trigger repeats hourly after 9:00 AM. A repeat does nothing unless a backup is due or a verified
+# backup still waits for its OneDrive copy (for example after the PC was offline), and makes no network call otherwise.
+$BackupDaily = New-ScheduledTaskTrigger -Daily -At '9:00AM'
+$BackupDaily.Repetition = (New-ScheduledTaskTrigger -Once -At '9:00AM' -RepetitionInterval (New-TimeSpan -Hours 1) `
+    -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
 $Tasks = @{
     'Nova Outlook' = @{
         Arguments = "-m backend.runner$DbArgument outlook --scheduled"
@@ -98,7 +105,7 @@ $Tasks = @{
         Arguments = "-m backend.runner$DbArgument backup"
         # Daily at 9:00 AM, and at sign-in so a backup missed while the PC was off is made once. The runner
         # skips the run when a scheduled backup already exists since the latest 9:00 AM Central.
-        Triggers = @((New-ScheduledTaskTrigger -Daily -At '9:00AM'), (New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"))
+        Triggers = @($BackupDaily, (New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"))
     }
 }
 foreach ($Name in $Names) {

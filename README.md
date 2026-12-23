@@ -175,6 +175,43 @@ Nova checks the backup, copies it, then checks the copy again at the destination
 
 If Nova runs on a different port, add `-Port <number>` so the script can confirm Nova is stopped. The scheduled backup runs daily at 9:00 AM Central, with or without the dashboard open, while you are signed in to Windows. A backup missed while the PC was off is made once at your next sign-in. To turn on only the backup task, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Register-NovaTasks.ps1 -Action Register -BackupOnly`, and check it with `-Action Status`. It keeps the last 30 daily, 4 weekly and 12 monthly scheduled copies and removes older *scheduled* ones only after a new backup verifies. Nova never deletes manual, before-upgrade or before-restore backups. An older `phase1-demo.sqlite3.v1.bak` file from the Phase 2 upgrade may also exist. Nova leaves it alone.
 
+### Second copy in the Nova OneDrive
+
+Nova can also copy each verified scheduled backup to the OneDrive of the dedicated Nova Microsoft account (nova.career.alerts@outlook.com). That copy survives a disk failure.
+- **It doesn't touch your own OneDrive.** Windows' OneDrive app syncs only one personal account, and yours is already connected, so Nova doesn't use the OneDrive app. It uploads directly to Microsoft's servers through Microsoft Graph, the same free connection it uses for the alert mailbox.
+- **It can reach only one folder.** It uses only Nova's own app folder, `Apps/<your app registration name>/Nova Backups`. That permission (`Files.ReadWrite.AppFolder`) can't see or change anything else in that OneDrive. The mailbox permission stays read-only and separate.
+- **No subscription needed.** The free 5 GB plan is plenty: one copy is about 1–2 MB.
+
+**Set it up once.**
+
+1. Set up the Outlook job-alert mailbox first (below). OneDrive uses the same app registration. Optionally, in the Entra admin center, add **Files.ReadWrite.AppFolder** under the app's **API permissions → Microsoft Graph → Delegated permissions**. Microsoft otherwise asks for it when you connect.
+2. Start Nova and open **Settings → Backups → Second copy in the Nova OneDrive**. Click **Connect OneDrive** and sign in as the Nova account in the Microsoft window. Allow access to Nova's app folder. The sign-in is stored encrypted for your Windows user, in its own file (`phase1-demo-onedrive.dpapi`) beside the database. It is never in a backup.
+3. Tick **Copy each verified scheduled backup to OneDrive**. Keep the folder name **Nova Backups** or choose another, then click **Save**. Nova checks the free OneDrive storage first and stays off if there isn't room for 46 copies.
+4. Click **Copy to OneDrive now**. The panel then shows the destination (a link to the folder on OneDrive), the last successful copy, free storage, and any error.
+
+**What happens automatically.**
+- The `Nova Backup` task makes the 9:00 AM local backup as before. Once that backup has verified, the task copies it.
+- Each copy is a zip containing only the files the backup's manifest lists. Nova uploads it, then downloads it back from OneDrive and compares its SHA-256. A copy only counts once OneDrive's servers return exactly the same bytes.
+- Unverified or damaged backups are never copied, and an existing OneDrive file is never overwritten.
+- The task repeats hourly. If OneDrive or the internet was unavailable, the waiting copy goes up at the next run. A copy deleted from OneDrive by hand is copied again.
+- OneDrive keeps the newest scheduled copy of each of the last 30 days, 4 weeks and 12 months. Nova deletes only its own expired *scheduled* zips in that folder.
+- Failures appear in Settings and the runner log. They never affect the local backup, and Nova never deletes anything to make room.
+- Turn copying off in the same panel. **Disconnect OneDrive** deletes the stored sign-in.
+
+To copy from PowerShell instead, run `.\.venv\Scripts\python.exe -m backend.runner onedrive-sync`.
+
+**Recover from the OneDrive copy** (for example on a new PC or after a disk failure):
+
+1. Install Nova and start it once, then stop it. Set up the Outlook app registration and **Connect OneDrive** as above, or download the zip by hand from OneDrive on the web (sign in as the Nova account, open **Apps → Nova → Nova Backups**).
+2. Download and verify a copy into Nova's backups folder, using a name shown in OneDrive:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m backend.runner onedrive-fetch <backup name> --to "$env:LOCALAPPDATA\Nova\backups"
+   ```
+
+   If you downloaded the zip by hand, extract it into `%LOCALAPPDATA%\Nova\backups`, so that the folder `<backup name>` sits directly inside, and check it with `Backup-Nova.ps1 -Action Verify -Name <backup name>`.
+3. Restore it with **Restore a backup** above (`Backup-Nova.ps1 -Action Restore -Name <backup name>`). To only test a copy, fetch it into any other empty folder instead. Nova refuses to unpack into the live data folder itself.
+
 ## Diagnose or run tests
 
 ### Connect the dedicated Outlook job-alert mailbox
